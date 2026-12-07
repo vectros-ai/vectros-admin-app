@@ -3,7 +3,8 @@
 //
 // Renders `GET /v1/usage` (client.auth.getUsage()) for the current billing
 // period: account credit totals (used / plan limit / remaining), the
-// per-category credit breakdown, read metering (per-call + data-out egress),
+// per-category credit breakdown, read metering (per-call + data-out egress,
+// with the read units against the allowance), the address geocoding count,
 // and the live/test environment + per-AppContext decompositions. Read-only —
 // the reference surface for "how do I see what my account is consuming?".
 //
@@ -13,8 +14,9 @@
 // cross-context reach (an owner's wildcard); a context-confined credential
 // (0.40.0) instead sees every section narrowed to its own context, and the
 // environment its context does NOT belong to comes back `null` rather than a
-// real total (the `tenants.live` / `tenants.test` split below) — see
-// the platform's scope-confinement rule for the detectable signal and its two exceptions.
+// real total (the `tenants.live` / `tenants.test` split below). The figures
+// that do NOT narrow that way are listed in the component, beside the
+// confinement check, and the notice the page shows to such a credential names them.
 //
 // Scope: the backend requires `billing:r` on scoped tokens (API keys always
 // pass); the route + nav item gate on the same literal action string.
@@ -164,12 +166,17 @@ export function UsagePage(): React.JSX.Element {
   ];
   const contexts = report?.contexts ?? [];
 
-  // 0.40.0: a context-confined credential narrows every section EXCEPT
-  // reads.calls.used / reads.dataOut.bytes (no per-context breakdown exists for
-  // those, so they always read 0 rather than a narrowed figure — don't read
-  // that as "no calls made") and credits.limit (stays plan-wide, so
-  // credits.remaining can overstate this context's true remaining room). The
-  // detectable client-side signal is the same narrowing the environment split
+  // 0.40.0: a context-confined credential narrows every section EXCEPT:
+  // - reads.calls.used / reads.dataOut.bytes: no per-context breakdown exists
+  //   for those, so they read 0 rather than a narrowed figure (don't read that
+  //   as "no calls made"), and of their overage figures only the overage
+  //   credits narrow;
+  // - the read units: unitsUsed counts only public cache hits, and the
+  //   allowance is the plan's rather than the account's, so unitsRemaining can
+  //   overstate what is left;
+  // - credits.limit: stays plan-wide, so credits.remaining can overstate this
+  //   context's true remaining room.
+  // The detectable client-side signal is the same narrowing the environment split
   // already shows: the environment the credential is NOT bound to comes back
   // `null` rather than a real total.
   // `== null` (not `=== null`) deliberately: the generated SDK type is
@@ -321,9 +328,9 @@ export function UsagePage(): React.JSX.Element {
             </CardContent>
           </Card>
 
-          {/* Context-confinement caveat — only the two exceptions the changelog
-              calls out precisely; everything else narrows correctly and needs
-              no explanation. */}
+          {/* Context-confinement caveat: the figures listed beside the confinement
+              check above, which do not narrow to the credential's context;
+              everything else narrows correctly and needs no explanation. */}
           {isContextConfined && (
             <Alert severity="info">
               <FormattedMessage id="usage.contextConfinedNotice" />
@@ -340,6 +347,42 @@ export function UsagePage(): React.JSX.Element {
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                   <FormattedMessage id="usage.readsSubtitle" />
                 </Typography>
+                {/* Read units: the read allowance in one currency, three per read call and one per public
+                    cache hit. An older API reports none, and then the row is not shown. */}
+                {reads.calls?.unitsUsed !== undefined && (
+                  <Stack
+                    direction="row"
+                    spacing={4}
+                    sx={{ mb: 2, flexWrap: 'wrap' }}
+                    useFlexGap
+                    role="group"
+                    aria-label={intl.formatMessage({ id: 'usage.readUnitsLabel' })}
+                  >
+                    <Box>
+                      <Typography variant="caption" color="text.secondary">
+                        <FormattedMessage id="usage.readUnitsUsed" />
+                      </Typography>
+                      <Typography variant="h6">{num(reads.calls.unitsUsed)}</Typography>
+                    </Box>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary">
+                        <FormattedMessage id="usage.readUnitsAllowance" />
+                      </Typography>
+                      <Typography variant="h6">{allowance(reads.calls.unitsAllowance, unlimited)}</Typography>
+                    </Box>
+                    <Box>
+                      <Typography variant="caption" color="text.secondary">
+                        <FormattedMessage id="usage.readUnitsRemaining" />
+                      </Typography>
+                      <Typography variant="h6">{allowance(reads.calls.unitsRemaining, unlimited)}</Typography>
+                    </Box>
+                  </Stack>
+                )}
+                {reads.calls?.unitsUsed !== undefined && (
+                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                    <FormattedMessage id="usage.readUnitsExplained" />
+                  </Typography>
+                )}
                 <TableContainer component={Paper} variant="outlined">
                   <Table size="small" aria-label={intl.formatMessage({ id: 'usage.readsLabel' })}>
                     <TableHead>
@@ -402,6 +445,42 @@ export function UsagePage(): React.JSX.Element {
                     </TableBody>
                   </Table>
                 </TableContainer>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Address geocoding: how many lookups the geocoding credits bought. An older API reports no
+              section, and then the card is not shown. */}
+          {report?.geocoding && (
+            <Card>
+              <CardContent>
+                <Typography id="usage-geocoding-title" variant="h6" component="h2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                  <FormattedMessage id="usage.geocodingTitle" />
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  <FormattedMessage id="usage.geocodingSubtitle" />
+                </Typography>
+                <Stack
+                  direction="row"
+                  spacing={4}
+                  sx={{ flexWrap: 'wrap' }}
+                  useFlexGap
+                  role="group"
+                  aria-labelledby="usage-geocoding-title"
+                >
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">
+                      <FormattedMessage id="usage.geocodingLookups" />
+                    </Typography>
+                    <Typography variant="h6">{num(report.geocoding.geocodes)}</Typography>
+                  </Box>
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">
+                      <FormattedMessage id="usage.colCredits" />
+                    </Typography>
+                    <Typography variant="h6">{num(report.geocoding.credits)}</Typography>
+                  </Box>
+                </Stack>
               </CardContent>
             </Card>
           )}

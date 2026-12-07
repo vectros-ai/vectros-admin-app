@@ -5,7 +5,7 @@
   "access.roles.editor.duplicateId": "A role with this ID already exists in this context. Choose a different ID.",
   "access.roles.cloneDialog.cloneErrorBody": "We could not clone this role. Please try again.",
   "access.roles.cloneDialog.duplicateId": "A role with this ID already exists in this context. Choose a different ID.",
-  "access.roles.deleteConfirm.errorBody": "We could not delete this role. Please try again.",
+  "access.roles.deleteConfirm.errorBody": "We could not delete this role. If a trigger rule or an issuer's self-signup policy in this context still uses it, remove it there first; otherwise try again.",
   "access.profiles.editor.saveErrorBody": "We could not save this profile. Please try again.",
   "access.profiles.editor.loadErrorBody": "We could not load this profile. Please try again.",
   "access.profiles.editor.duplicateId": "A profile with this principal ID already exists in this context. Choose a different principal ID.",

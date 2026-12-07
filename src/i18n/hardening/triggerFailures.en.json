@@ -1,7 +1,7 @@
 {
   "triggerFailures.nav": "Trigger failures",
   "triggerFailures.title": "Trigger failures",
-  "triggerFailures.subtitle": "Automations that ran and failed, across every app context in your account. A failure disappears once a later retry of the same firing succeeds — this shows what is currently broken, not a permanent history.",
+  "triggerFailures.subtitle": "Automations that ran and failed, across every app context in your account. A failure is removed when a later retry of the same firing succeeds; otherwise it is kept for 30 days after it first failed, so this is not a permanent history.",
   "triggerFailures.filtersLegend": "Trigger-failure query filters",
   "triggerFailures.contextLabel": "Context",
   "triggerFailures.allContexts": "All contexts",

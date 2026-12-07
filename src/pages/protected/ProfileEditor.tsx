@@ -43,7 +43,8 @@
 //     `scope:<ns>` form. An owned identity may carry at
 //     most two scope namespaces. The namespace field suggests this context's
 //     registered namespaces (`lib/namespaceRegistry.ts`) but still accepts
-//     typing an unregistered one, since the backend permits it. Expanded by
+//     typing an unregistered one, marked as such (the backend refuses a
+//     write that adds a value in an unregistered namespace). Expanded by
 //     default when the loaded profile has any overrides set; collapsed
 //     otherwise (the "Show advanced" pattern).
 //     **Whether authoring is possible is a LIVE, per-SESSION question, not a
@@ -106,6 +107,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { IdentityProjectionList } from '../../components/IdentityProjectionList';
 import {
   ApiErrorAlert,
   ConfirmDialog,
@@ -326,7 +328,8 @@ export function ProfileEditor(): React.JSX.Element {
   // registered namespace, not just entity-backed ones (unlike the entity
   // browser): authoring a scope filter or an identity override doesn't
   // require the namespace to be entity-backed. A caller may still type an
-  // unregistered name — this is a suggestion list, not a gate.
+  // unregistered name, marked as such — the backend refuses a write
+  // that adds a value in one (a value a stored row holds stays writable).
   const {
     namespaces: registeredNamespaces,
     isLoading: namespacesLoading,
@@ -843,13 +846,26 @@ export function ProfileEditor(): React.JSX.Element {
               {reverseLinkMemberId && (
                 <Link
                   component={RouterLink}
-                  to={`/members/${encodeURIComponent(reverseLinkMemberId)}`}
+                  to={`/members/${encodeURIComponent(reverseLinkMemberId)}?context=${encodeURIComponent(ctxId)}`}
                   variant="body2"
                   sx={{ mt: 0.5, display: 'inline-block' }}
                 >
                   <FormattedMessage id="access.profiles.editor.viewMember" />
                 </Link>
               )}
+            </Box>
+          )}
+
+          {/* Identity projection — platform-written, read-only; only on an existing profile. */}
+          {!isCreate && profileQuery.data && (
+            <Box sx={{ maxWidth: 640 }}>
+              <Typography variant="overline" color="text.secondary" component="div">
+                <FormattedMessage id="access.profiles.editor.identityProjectionLabel" />
+              </Typography>
+              <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 1 }}>
+                <FormattedMessage id="access.profiles.editor.identityProjectionHelper" />
+              </Typography>
+              <IdentityProjectionList projection={profileQuery.data.identityProjection} />
             </Box>
           )}
 
@@ -1016,7 +1032,8 @@ export function ProfileEditor(): React.JSX.Element {
                     with no dedicated fields and no name special-casing. The
                     namespace field suggests this context's registered
                     namespaces but still accepts an unregistered name, marked
-                    as such (the backend permits it). */}
+                    as such (the backend refuses a write that adds a value in
+                    one; a value a stored row already holds stays writable). */}
                 <Box>
                   <Typography variant="overline" color="text.secondary" component="div">
                     <FormattedMessage id="access.profiles.editor.identityOverrideExtrasLegend" />

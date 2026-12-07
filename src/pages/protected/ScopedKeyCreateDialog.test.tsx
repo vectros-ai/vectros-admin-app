@@ -235,7 +235,7 @@ async function advancePastContext(
   const listbox = await screen.findByRole('listbox');
   await user.click(within(listbox).getByText(context));
   // Wait for the profile-exists success alert to render.
-  await screen.findByText(/AccessProfile exists for this/i);
+  await screen.findByText(/access profile exists for this/i);
   // Next now enables; click it.
   await waitFor(() =>
     expect(screen.getByRole('button', { name: /^next$/i })).toBeEnabled(),
@@ -747,7 +747,7 @@ describe('<ScopedKeyCreateDialog>', () => {
     await user.click(within(listbox).getByText(/^partner-api/));
 
     expect(
-      await screen.findByText(/AccessProfile exists for this/i),
+      await screen.findByText(/access profile exists for this/i),
     ).toBeInTheDocument();
     // The existing-profile detail shows the resolved profile's roleId.
     expect(screen.getByText(/tmpl-owner/i)).toBeInTheDocument();
@@ -773,10 +773,10 @@ describe('<ScopedKeyCreateDialog>', () => {
     const listbox = await screen.findByRole('listbox');
     await user.click(within(listbox).getByText(/^partner-api/));
 
-    expect(await screen.findByText(/this accessprofile is suspended/i)).toBeInTheDocument();
+    expect(await screen.findByText(/this access profile is suspended/i)).toBeInTheDocument();
     expect(screen.getByText(/PUT \/v1\/app-contexts\/partner-api\/profiles\/usr_u_alice/i))
       .toBeInTheDocument();
-    expect(screen.queryByText(/AccessProfile exists for this/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/access profile exists for this/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^next$/i })).toBeDisabled();
   });
 
@@ -799,7 +799,7 @@ describe('<ScopedKeyCreateDialog>', () => {
     const listbox = await screen.findByRole('listbox');
     await user.click(within(listbox).getByText(/^partner-api/));
 
-    await screen.findByText(/AccessProfile exists for this/i);
+    await screen.findByText(/access profile exists for this/i);
     expect(screen.getByText(/2 roles.*hr-admin.*eng-member/i)).toBeInTheDocument();
   });
 
@@ -816,7 +816,7 @@ describe('<ScopedKeyCreateDialog>', () => {
     const listbox = await screen.findByRole('listbox');
     await user.click(within(listbox).getByText(/^partner-api/));
 
-    expect(await screen.findByText(/no accessprofile yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no access profile yet/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /create profile/i })).toBeInTheDocument();
     // Next stays disabled — profile doesn't exist.
     expect(screen.getByRole('button', { name: /^next$/i })).toBeDisabled();
@@ -836,7 +836,7 @@ describe('<ScopedKeyCreateDialog>', () => {
     await user.click(within(listbox).getByText(/^partner-api/));
 
     expect(
-      await screen.findByText(/could not check accessprofile\..*boom/i),
+      await screen.findByText(/could not check access profile\..*boom/i),
     ).toBeInTheDocument();
   });
 
@@ -855,7 +855,7 @@ describe('<ScopedKeyCreateDialog>', () => {
 
     await user.click(await screen.findByRole('button', { name: /create profile/i }));
     expect(
-      await screen.findByRole('dialog', { name: /create accessprofile/i }),
+      await screen.findByRole('dialog', { name: /create access profile/i }),
     ).toBeInTheDocument();
   });
 
@@ -877,7 +877,7 @@ describe('<ScopedKeyCreateDialog>', () => {
     await user.click(within(listbox).getByText(/^partner-api/));
     await user.click(await screen.findByRole('button', { name: /create profile/i }));
 
-    const subDialog = await screen.findByRole('dialog', { name: /create accessprofile/i });
+    const subDialog = await screen.findByRole('dialog', { name: /create access profile/i });
     await user.click(within(subDialog).getByRole('button', { name: /row-level data filters/i }));
     await user.click(within(subDialog).getByRole('button', { name: /add filter/i }));
     await user.type(within(subDialog).getByRole('combobox', { name: /scope/i }), 'org');
@@ -898,7 +898,7 @@ describe('<ScopedKeyCreateDialog>', () => {
     await user.click(within(listbox).getByText(/^partner-api/));
     await user.click(await screen.findByRole('button', { name: /create profile/i }));
 
-    const subDialog = await screen.findByRole('dialog', { name: /create accessprofile/i });
+    const subDialog = await screen.findByRole('dialog', { name: /create access profile/i });
 
     // ScopeEditor starts with one empty clause; grant Read on Records via its
     // permission matrix to satisfy the validateClauses check.
@@ -943,18 +943,18 @@ describe('<ScopedKeyCreateDialog>', () => {
     await user.click(within(listbox).getByText(/^partner-api/));
     await user.click(await screen.findByRole('button', { name: /create profile/i }));
 
-    const subDialog = await screen.findByRole('dialog', { name: /create accessprofile/i });
+    const subDialog = await screen.findByRole('dialog', { name: /create access profile/i });
     await user.click(within(subDialog).getByRole('checkbox', { name: /read records/i }));
     const createBtn = within(subDialog).getByRole('button', { name: /^create profile$/i });
     await waitFor(() => expect(createBtn).toBeEnabled());
     await user.click(createBtn);
 
     // The dialog stays open with an announced error carrying the requestId.
-    const stillOpen = await screen.findByRole('dialog', { name: /create accessprofile/i });
+    const stillOpen = await screen.findByRole('dialog', { name: /create access profile/i });
     // Scope to the ApiErrorAlert by its message text (ScopeEditor may render
     // its own role="alert" validation node, so query by content not role).
     const errorText = await within(stillOpen).findByText(
-      /Could not create AccessProfile\..*profile rejected/i,
+      /Could not create access profile\..*profile rejected/i,
     );
     const alert = errorText.closest('[role="alert"]');
     expect(alert).not.toBeNull();
@@ -1084,7 +1084,7 @@ describe('<ScopedKeyCreateDialog>', () => {
       await screen.findByText(/Copy this key now — it won't be shown again/i),
     ).toBeInTheDocument();
     expect(screen.getByText(SAMPLE_CREATED_KEY.rawKey)).toBeInTheDocument();
-    expect(screen.getByText(/the authorizer's policy-cache window/i)).toBeInTheDocument();
+    expect(screen.getByText(/the time authorization is cached/i)).toBeInTheDocument();
     // Copy icon button is present + accessible.
     expect(screen.getByRole('button', { name: /^copy$/i })).toBeInTheDocument();
   });
@@ -1105,7 +1105,7 @@ describe('<ScopedKeyCreateDialog>', () => {
     // Cache warning NOT shown on the idempotent path — the user
     // didn't get a new key, so there's nothing to wait for.
     expect(
-      screen.queryByText(/the authorizer's policy-cache window/i),
+      screen.queryByText(/the time authorization is cached/i),
     ).not.toBeInTheDocument();
     // No copy button — no rawKey to copy.
     expect(screen.queryByRole('button', { name: /^copy$/i })).not.toBeInTheDocument();

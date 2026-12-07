@@ -233,9 +233,10 @@ interface ScopeEditorProps {
    * tenant-wide ∪ context-own merge, ALL registered namespaces, not only
    * entity-backed ones). Optional and freeSolo regardless: a caller with no
    * registry query handy (or one still loading) still gets a working,
-   * just suggestion-free, field — the platform accepts an unregistered
-   * namespace as a legal free string, so this is never a gate,
-   * only a suggestion list. `org`/`client` are ordinary entries in whatever
+   * just suggestion-free, field — the field still takes a typed name.
+   * The platform refuses a write that ADDS a value in an unregistered
+   * namespace (a value a stored row already holds stays writable), so
+   * this list only suggests; the unregistered warning is the notice. `org`/`client` are ordinary entries in whatever
    * list the caller passes, never assumed here.
    */
   readonly namespaceOptions?: readonly string[];

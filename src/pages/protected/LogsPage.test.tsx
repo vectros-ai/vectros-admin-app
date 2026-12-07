@@ -16,7 +16,7 @@
 //   9. SDK error → error Alert with the SDK error message.
 //  10. Invalid keyId (out of `[A-Za-z0-9_-]{1,64}`) disables Fetch + shows
 //      the inline validation message.
-//  11. start >= end disables Fetch + shows the time-range validation message.
+//  11. start >= end disables Fetch + shows the time-range validation message; a range over 7 days does too.
 //  12. Errors-only toggle flips aria-pressed.
 //  13. Refresh button — disabled in idle, enabled after first apply, refetches.
 // ---------------------------------------------------------------------------
@@ -31,7 +31,7 @@ import { VectrosError } from '../../api/vectrosApi';
 import { useDeveloperApi } from '../../api/developerApi';
 import type * as DeveloperApi from '../../api/developerApi';
 import { TestTenantProvider, TEST_TENANT_ID } from '../../test/TestTenantProvider';
-import { LogsPage } from './LogsPage';
+import { LogsPage, shouldRetryLogsQuery } from './LogsPage';
 
 // Both the context selector AND the logs read go through the owner-gated
 // developer API; mock the hook so the whole page is deterministic in tests.
@@ -580,6 +580,99 @@ describe('LogsPage', () => {
     expect(screen.getByRole('button', { name: /fetch logs/i })).toBeDisabled();
   });
 
+  it('states the 7-day limit, and a longer range disables Fetch while exactly 7 days does not', async () => {
+    renderPage();
+    expect(screen.getByText(/a search covers at most 7 days/i)).toBeInTheDocument();
+    const startTime = screen.getByLabelText(/^from$/i) as HTMLInputElement;
+    const endTime = screen.getByLabelText(/^to$/i) as HTMLInputElement;
+
+    fireEvent.change(startTime, { target: { value: '2026-05-20T00:00' } });
+    fireEvent.change(endTime, { target: { value: '2026-05-27T00:00' } });
+    expect(screen.queryByText(/may span at most 7 days/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /fetch logs/i })).toBeEnabled();
+
+    fireEvent.change(endTime, { target: { value: '2026-05-27T00:01' } });
+    expect(await screen.findByText(/may span at most 7 days/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /fetch logs/i })).toBeDisabled();
+  });
+
+  it('an empty To means now, so a From more than 7 days back with no To is too long too', async () => {
+    renderPage();
+    const startTime = screen.getByLabelText(/^from$/i) as HTMLInputElement;
+    const endTime = screen.getByLabelText(/^to$/i) as HTMLInputElement;
+    fireEvent.change(endTime, { target: { value: '' } });
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    fireEvent.change(startTime, { target: { value: local(new Date(Date.now() - 10 * 24 * 60 * 60 * 1000)) } });
+    expect(await screen.findByText(/may span at most 7 days/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /fetch logs/i })).toBeDisabled();
+    fireEvent.change(startTime, { target: { value: local(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)) } });
+    expect(screen.queryByText(/may span at most 7 days/i)).not.toBeInTheDocument();
+  });
+
+  it('an empty To is sent as no endTime (the API reads it as now): Fetch works and the request carries only the start', async () => {
+    const user = userEvent.setup();
+    const { devApi } = renderPage();
+    const startTime = screen.getByLabelText(/^from$/i) as HTMLInputElement;
+    const endTime = screen.getByLabelText(/^to$/i) as HTMLInputElement;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    fireEvent.change(endTime, { target: { value: '' } });
+    fireEvent.change(startTime, { target: { value: local(new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)) } });
+    await user.click(screen.getByRole('button', { name: /fetch logs/i }));
+    await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(1));
+    const q = devApi.getAdminLogs.mock.calls[0]![0] as { startTime: string; endTime?: string };
+    expect(q.startTime).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(q).not.toHaveProperty('endTime');
+  });
+
+  it('an empty From disables Fetch logs, and no search is sent', async () => {
+    const { devApi } = renderPage();
+    const startTime = screen.getByLabelText(/^from$/i) as HTMLInputElement;
+    fireEvent.change(startTime, { target: { value: '' } });
+    const fetchButton = screen.getByRole('button', { name: /fetch logs/i });
+    expect(fetchButton).toBeDisabled();
+    expect(screen.getByText(/pick a from time/i)).toBeInTheDocument();
+    fireEvent.click(fetchButton);
+    expect(devApi.getAdminLogs).not.toHaveBeenCalled();
+  });
+
+  it('after a fetch, an empty From blocks a filter re-query, and a preset pick fills it and re-queries', async () => {
+    const user = userEvent.setup();
+    const { devApi } = renderPage();
+    await user.click(screen.getByRole('button', { name: /fetch logs/i }));
+    await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByLabelText(/^from$/i), { target: { value: '' } });
+    await user.click(screen.getByRole('button', { name: /errors only/i }));
+    expect(devApi.getAdminLogs).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: '6h' }));
+    await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    ['an invalid key id', (user: ReturnType<typeof userEvent.setup>) => user.type(screen.getByLabelText(/^key id$/i), 'has spaces!')],
+    ['a From after the To', async () => {
+      fireEvent.change(screen.getByLabelText(/^to$/i), { target: { value: '2026-05-01T10:00' } });
+      fireEvent.change(screen.getByLabelText(/^from$/i), { target: { value: '2026-05-01T11:00' } });
+    }],
+    ['a range over 7 days', async () => {
+      fireEvent.change(screen.getByLabelText(/^to$/i), { target: { value: '2026-05-09T10:00' } });
+      fireEvent.change(screen.getByLabelText(/^from$/i), { target: { value: '2026-05-01T10:00' } });
+    }],
+  ])('after a fetch, %s blocks a filter re-query', async (_label, makeUnsearchable) => {
+    const user = userEvent.setup();
+    const { devApi } = renderPage();
+    await user.click(screen.getByRole('button', { name: /fetch logs/i }));
+    await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(1));
+
+    await makeUnsearchable(user);
+    await user.click(screen.getByRole('button', { name: /errors only/i }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(devApi.getAdminLogs).toHaveBeenCalledTimes(1);
+  });
+
   it('errors-only toggle flips aria-pressed and applies as a filter', async () => {
     const user = userEvent.setup();
     const { devApi } = renderPage();
@@ -801,5 +894,22 @@ describe('LogsPage', () => {
     await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(2));
     const query = devApi.getAdminLogs.mock.calls[1]![0] as { contextId?: string };
     expect(query.contextId).toBe('engineering');
+  });
+});
+
+describe('shouldRetryLogsQuery', () => {
+  it('does not retry a search that timed out, and keeps the default single retry for any other failure', () => {
+    const timedOut = new VectrosError({ message: 'x', statusCode: 400, body: { errorCode: 'LOG_SEARCH_TIMED_OUT' } });
+    expect(shouldRetryLogsQuery(0, timedOut, 1)).toBe(false);
+    expect(shouldRetryLogsQuery(0, timedOut, true)).toBe(false);
+    const other400 = new VectrosError({ message: 'x', statusCode: 400, body: { errorCode: 'SOMETHING_ELSE' } });
+    expect(shouldRetryLogsQuery(0, other400, 1)).toBe(true);
+    expect(shouldRetryLogsQuery(1, other400, 1)).toBe(false);
+    expect(shouldRetryLogsQuery(0, new Error('network'), 1)).toBe(true);
+    expect(shouldRetryLogsQuery(1, new Error('network'), 1)).toBe(false);
+    // the app's own setting rules every other failure (the tests' client turns retries off)
+    expect(shouldRetryLogsQuery(0, new Error('network'), false)).toBe(false);
+    expect(shouldRetryLogsQuery(0, new Error('network'), (n: number) => n < 2)).toBe(true);
+    expect(shouldRetryLogsQuery(2, new Error('network'), (n: number) => n < 2)).toBe(false);
   });
 });

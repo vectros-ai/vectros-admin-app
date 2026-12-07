@@ -48,7 +48,8 @@ export function useMemberProfiles(memberId: string | undefined): MemberProfilesR
   });
 
   if (!isOwner) return 'unavailable';
+  // The last good list is kept when a background refetch fails, so the page does not lose what it already showed.
+  if (query.data !== undefined) return query.data;
   if (query.isError) return 'error';
-  if (query.isSuccess) return query.data;
   return undefined;
 }

@@ -428,6 +428,35 @@ describe('ProfileEditor — create mode', () => {
 });
 
 describe('ProfileEditor — edit mode', () => {
+  it('shows the profile identity projection read-only, and links to the member with this context', async () => {
+    renderEditor({
+      client: makeMockClient({
+        getAccessProfile: vi.fn().mockResolvedValue({
+          ...PROFILE_ALICE_ROLED,
+          identityProjection: { email: 'alice@idp.example', email_verified: true },
+        }),
+      }),
+      initialUrl: '/access/contexts/engineering/profiles/usr_alice',
+    });
+    expect(await screen.findByText('Identity projection')).toBeInTheDocument();
+    expect(screen.getByText('alice@idp.example')).toBeInTheDocument();
+    expect(screen.getByText('email_verified')).toBeInTheDocument();
+    expect(screen.getByText('true')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /view member/i })).toHaveAttribute('href', '/members/alice?context=engineering');
+  });
+
+  it('says so when no identity claims are projected', async () => {
+    renderEditor({ initialUrl: '/access/contexts/engineering/profiles/usr_alice' });
+    expect(await screen.findByText('No identity claims projected onto this profile.')).toBeInTheDocument();
+  });
+
+  it('has no identity projection section in create mode', async () => {
+    renderEditor();
+    await screen.findByRole('heading', { level: 1, name: /create access profile/i });
+    expect(screen.queryByText(/^identity projection$/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('No identity claims projected onto this profile.')).not.toBeInTheDocument();
+  });
+
   it('Prefills from getAccessProfile; derives role sourceType', async () => {
     renderEditor({
       initialUrl: '/access/contexts/engineering/profiles/usr_alice',
@@ -477,7 +506,7 @@ describe('ProfileEditor — edit mode', () => {
       initialUrl: '/access/contexts/engineering/profiles/usr_alice',
     });
     const link = await screen.findByRole('link', { name: /view member/i });
-    expect(link).toHaveAttribute('href', '/members/alice');
+    expect(link).toHaveAttribute('href', '/members/alice?context=engineering');
   });
 
   it('does not offer a "View member" link for a key_ principal', async () => {
@@ -873,7 +902,7 @@ describe('ProfileEditor — registered-namespace suggestions on the identity-ove
 
     const namespaceInput = screen.getByRole('combobox', { name: /namespace/i });
     await user.type(namespaceInput, 'ghost-ns');
-    expect(await screen.findByText(/not registered for this context/i)).toBeInTheDocument();
+    expect(await screen.findByText("Not registered for this context — you can't add it until the namespace is registered.")).toBeInTheDocument();
 
     await user.clear(namespaceInput);
     await user.type(namespaceInput, 'team');

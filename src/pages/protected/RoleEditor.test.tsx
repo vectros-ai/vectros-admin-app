@@ -623,6 +623,39 @@ describe('RoleEditor — delete dialog', () => {
     expect(within(dialog).getByText(/req-rdel-5/)).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: /delete role/i })).toBeInTheDocument();
   });
+
+  it('a refused delete (409) shows the server reason under the general message', async () => {
+    const user = userEvent.setup();
+    const reason = "Role cannot be deleted: trigger rule 'onboard' in this app context composes it.";
+    const err = new VectrosError({
+      message: reason,
+      statusCode: 409,
+      body: { message: reason, requestId: 'req-rdel-409' },
+    });
+    const { client } = renderEditor({
+      client: makeMockClient({
+        deleteRole: vi.fn().mockRejectedValue(err),
+        listAccessProfiles: vi.fn().mockResolvedValue(
+          pageOf([
+            { contextId: 'engineering', principalId: 'key_bot', scopes: [{ allowed_actions: ['*'] }] },
+          ]),
+        ),
+      }),
+      initialUrl: '/access/contexts/engineering/roles/eng-member',
+    });
+    await screen.findByRole('heading', { level: 1, name: /edit role eng-member/i });
+    await waitFor(() => expect(client.auth.listAccessProfiles).toHaveBeenCalled());
+
+    await clickWhenEnabled(user, /^delete$/i);
+    const dialog = await screen.findByRole('dialog', { name: /delete role/i });
+    const deleteBtn = within(dialog).getByRole('button', { name: /delete role/i });
+    await waitFor(() => expect(deleteBtn).toBeEnabled());
+    await user.click(deleteBtn);
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(/we could not delete this role/i);
+    expect(within(alert).getByText(reason)).toBeInTheDocument();
+  });
 });
 
 // ---- helpers for the hardening suite -------------------------------------

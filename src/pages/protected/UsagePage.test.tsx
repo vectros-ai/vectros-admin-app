@@ -8,6 +8,8 @@
 //   3. Unlimited plan (limit: null) renders as "Unlimited", not a dash.
 //   4. Error alert on getUsage failure.
 //   5. Refresh re-queries.
+//   6. The read units (used / included / remaining) and the address geocoding
+//      lookups render when the report carries them, and are absent when not.
 // ---------------------------------------------------------------------------
 
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -216,6 +218,167 @@ describe('UsagePage', () => {
     expect(within(row).getByText('Shared with read calls')).toBeInTheDocument();
   });
 
+  it('shows the read units used, included and remaining beside the read metering', async () => {
+    renderPage(
+      vi.fn().mockResolvedValue({
+        ...SAMPLE_REPORT,
+        reads: {
+          ...SAMPLE_REPORT.reads,
+          calls: {
+            ...SAMPLE_REPORT.reads.calls,
+            edgeHits: 300,
+            unitsUsed: 4800,
+            unitsAllowance: 30000,
+            unitsRemaining: 25200,
+          },
+        },
+      }),
+    );
+
+    const units = await screen.findByRole('group', { name: 'Read units' });
+    const cell = (label: string) => within(units).getByText(label).parentElement as HTMLElement;
+    expect(within(cell('Read units used')).getByText('4,800')).toBeInTheDocument();
+    expect(within(cell('Read units included')).getByText('30,000')).toBeInTheDocument();
+    expect(within(cell('Read units remaining')).getByText('25,200')).toBeInTheDocument();
+  });
+
+  it('a used-up read allowance shows 0 remaining, and a units report missing the allowance shows a dash', async () => {
+    renderPage(
+      vi.fn().mockResolvedValue({
+        ...SAMPLE_REPORT,
+        reads: { ...SAMPLE_REPORT.reads, calls: { ...SAMPLE_REPORT.reads.calls, unitsUsed: 31000, unitsRemaining: 0 } },
+      }),
+    );
+
+    const units = await screen.findByRole('group', { name: 'Read units' });
+    const cell = (label: string) => within(units).getByText(label).parentElement as HTMLElement;
+    expect(within(cell('Read units remaining')).getByText('0')).toBeInTheDocument();
+    expect(within(cell('Read units included')).getByText('—')).toBeInTheDocument();
+    expect(within(units).queryByText('Unlimited')).not.toBeInTheDocument();
+  });
+
+  it('defines the read units beside them: three per read call, one per public cache hit', async () => {
+    renderPage(
+      vi.fn().mockResolvedValue({
+        ...SAMPLE_REPORT,
+        reads: { ...SAMPLE_REPORT.reads, calls: { ...SAMPLE_REPORT.reads.calls, unitsUsed: 4500 } },
+      }),
+    );
+
+    await screen.findByRole('group', { name: 'Read units' });
+    expect(screen.getByText('A read call counts three units; a public cache hit counts one.')).toBeInTheDocument();
+  });
+
+  it('shows the read units row when units used is 0, with 0 used', async () => {
+    renderPage(
+      vi.fn().mockResolvedValue({
+        ...SAMPLE_REPORT,
+        reads: {
+          ...SAMPLE_REPORT.reads,
+          calls: { ...SAMPLE_REPORT.reads.calls, unitsUsed: 0, unitsAllowance: 30000, unitsRemaining: 30000 },
+        },
+      }),
+    );
+
+    const units = await screen.findByRole('group', { name: 'Read units' });
+    expect(within(within(units).getByText('Read units used').parentElement as HTMLElement).getByText('0')).toBeInTheDocument();
+  });
+
+  it('read units used with no allowance or remaining shows dashes for both', async () => {
+    renderPage(
+      vi.fn().mockResolvedValue({
+        ...SAMPLE_REPORT,
+        reads: { ...SAMPLE_REPORT.reads, calls: { ...SAMPLE_REPORT.reads.calls, unitsUsed: 4500 } },
+      }),
+    );
+
+    const units = await screen.findByRole('group', { name: 'Read units' });
+    const cell = (label: string) => within(units).getByText(label).parentElement as HTMLElement;
+    expect(within(cell('Read units used')).getByText('4,500')).toBeInTheDocument();
+    expect(within(cell('Read units included')).getByText('—')).toBeInTheDocument();
+    expect(within(cell('Read units remaining')).getByText('—')).toBeInTheDocument();
+    expect(within(units).queryByText('Unlimited')).not.toBeInTheDocument();
+  });
+
+  it('renders an unlimited read allowance in units as Unlimited', async () => {
+    renderPage(
+      vi.fn().mockResolvedValue({
+        ...SAMPLE_REPORT,
+        reads: {
+          ...SAMPLE_REPORT.reads,
+          calls: { ...SAMPLE_REPORT.reads.calls, unitsUsed: 4500, unitsAllowance: null, unitsRemaining: null },
+        },
+      }),
+    );
+
+    const units = await screen.findByRole('group', { name: 'Read units' });
+    expect(within(units).getByText('4,500')).toBeInTheDocument();
+    expect(within(units).getAllByText('Unlimited')).toHaveLength(2);
+  });
+
+  it('shows the address geocoding lookups and their credits', async () => {
+    renderPage(vi.fn().mockResolvedValue({ ...SAMPLE_REPORT, geocoding: { geocodes: 1234, credits: 1234 } }));
+
+    const geocoding = await screen.findByRole('group', { name: 'Address geocoding' });
+    const cell = (label: string) => within(geocoding).getByText(label).parentElement as HTMLElement;
+    expect(within(cell('Lookups')).getByText('1,234')).toBeInTheDocument();
+    expect(within(cell('Credits')).getByText('1,234')).toBeInTheDocument();
+    expect(screen.getByText(/a reused lookup is not counted/i)).toBeInTheDocument();
+  });
+
+  it('a geocoding section with no lookups shows 0, and one missing a field shows a dash', async () => {
+    renderPage(vi.fn().mockResolvedValue({ ...SAMPLE_REPORT, geocoding: { geocodes: 0 } }));
+
+    const geocoding = await screen.findByRole('group', { name: 'Address geocoding' });
+    expect(within(within(geocoding).getByText('Lookups').parentElement as HTMLElement).getByText('0')).toBeInTheDocument();
+    expect(within(within(geocoding).getByText('Credits').parentElement as HTMLElement).getByText('—')).toBeInTheDocument();
+  });
+
+  it('a geocoding section with credits but no lookup count shows a dash for the lookups', async () => {
+    renderPage(vi.fn().mockResolvedValue({ ...SAMPLE_REPORT, geocoding: { credits: 7 } }));
+
+    const geocoding = await screen.findByRole('group', { name: 'Address geocoding' });
+    expect(within(within(geocoding).getByText('Lookups').parentElement as HTMLElement).getByText('—')).toBeInTheDocument();
+    expect(within(within(geocoding).getByText('Credits').parentElement as HTMLElement).getByText('7')).toBeInTheDocument();
+  });
+
+  it('a null geocoding section shows no card', async () => {
+    renderPage(vi.fn().mockResolvedValue({ ...SAMPLE_REPORT, geocoding: null }));
+
+    await screen.findByRole('table', { name: /read metering/i });
+    expect(screen.queryByRole('group', { name: 'Address geocoding' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Lookups')).not.toBeInTheDocument();
+  });
+
+  it('a confined report without read units shows the notice and no read units row', async () => {
+    renderPage(
+      vi.fn().mockResolvedValue({
+        ...SAMPLE_REPORT,
+        reads: {
+          calls: { used: 0, freeAllowance: 10000, overage: 0, overageCredits: 0 },
+          dataOut: { bytes: 0, freeBytes: 100_000_000, overageBytes: 0, overageCredits: 0 },
+        },
+        tenants: { live: SAMPLE_REPORT.tenants.live, test: null },
+      }),
+    );
+
+    await screen.findByText('2026-07');
+    expect(screen.getByText(/confined to a single app context/i)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Read units' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Read units used')).not.toBeInTheDocument();
+  });
+
+  it('a report without the read units or the geocoding section shows neither, and the rest of the page as before', async () => {
+    renderPage(vi.fn().mockResolvedValue(SAMPLE_REPORT));
+
+    const reads = await screen.findByRole('table', { name: /read metering/i });
+    expect(within(reads).getByText('1,500')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Read units' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Read units used')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Address geocoding' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Lookups')).not.toBeInTheDocument();
+  });
+
   it('renders a null plan limit as Unlimited', async () => {
     renderPage(
       vi.fn().mockResolvedValue({
@@ -237,7 +400,7 @@ describe('UsagePage', () => {
       }),
     );
 
-    expect(await screen.findByText('Requests stop at')).toBeInTheDocument();
+    expect(await screen.findByText('Credit use stops at')).toBeInTheDocument();
     expect(screen.getByText('1,600')).toBeInTheDocument();
     expect(screen.getByText('Included credits')).toBeInTheDocument();
     expect(screen.getByText('Overage this period')).toBeInTheDocument();
@@ -252,7 +415,7 @@ describe('UsagePage', () => {
         credits: { ...SAMPLE_REPORT.credits, used: 1600, limit: 1000, remaining: 0, admissionLimit: 1600, includedCredits: 1000, overage: 600 },
       }),
     );
-    expect(await screen.findByText('Requests stop at')).toBeInTheDocument();
+    expect(await screen.findByText('Credit use stops at')).toBeInTheDocument();
     expect(screen.queryByText(/requests continue past it/i)).not.toBeInTheDocument();
   });
 
@@ -263,7 +426,7 @@ describe('UsagePage', () => {
         credits: { ...SAMPLE_REPORT.credits, used: 400, limit: 1000, remaining: 600, admissionLimit: 1600, includedCredits: 1000, overage: 0 },
       }),
     );
-    expect(await screen.findByText('Requests stop at')).toBeInTheDocument();
+    expect(await screen.findByText('Credit use stops at')).toBeInTheDocument();
     expect(screen.queryByText(/requests continue past it/i)).not.toBeInTheDocument();
   });
 
@@ -289,7 +452,7 @@ describe('UsagePage', () => {
       }),
     );
 
-    expect(await screen.findByText('Requests stop at')).toBeInTheDocument();
+    expect(await screen.findByText('Credit use stops at')).toBeInTheDocument();
     expect(screen.queryByText(/requests continue past it/i)).not.toBeInTheDocument();
   });
 
@@ -301,7 +464,7 @@ describe('UsagePage', () => {
         tenants: { live: SAMPLE_REPORT.tenants.live, test: null },
       }),
     );
-    expect(await screen.findByText('Requests stop at')).toBeInTheDocument();
+    expect(await screen.findByText('Credit use stops at')).toBeInTheDocument();
     expect(screen.getAllByText('Not reported')).toHaveLength(3);
     expect(screen.queryByText('Unlimited')).not.toBeInTheDocument();
   });
@@ -313,7 +476,7 @@ describe('UsagePage', () => {
         credits: { ...SAMPLE_REPORT.credits, limit: null, remaining: null, admissionLimit: null, includedCredits: null, overage: 0 },
       }),
     );
-    expect(await screen.findByText('Requests stop at')).toBeInTheDocument();
+    expect(await screen.findByText('Credit use stops at')).toBeInTheDocument();
     // limit, remaining, the stop level and the included credits
     expect(screen.getAllByText('Unlimited')).toHaveLength(4);
     expect(screen.queryByText('Not reported')).not.toBeInTheDocument();
@@ -322,7 +485,7 @@ describe('UsagePage', () => {
   it('an API without the new fields shows none of their cells', async () => {
     renderPage(vi.fn().mockResolvedValue(SAMPLE_REPORT));
     await screen.findByText('2026-07');
-    expect(screen.queryByText('Requests stop at')).not.toBeInTheDocument();
+    expect(screen.queryByText('Credit use stops at')).not.toBeInTheDocument();
   });
 
   it('does not show the context-confinement notice for a cross-context credential (both environments populated)', async () => {
@@ -337,7 +500,16 @@ describe('UsagePage', () => {
       vi.fn().mockResolvedValue({
         ...SAMPLE_REPORT,
         reads: {
-          calls: { used: 0, freeAllowance: 10000, overage: 0, overageCredits: 0 },
+          calls: {
+            used: 0,
+            freeAllowance: 10000,
+            overage: 0,
+            overageCredits: 0,
+            edgeHits: 90,
+            unitsUsed: 90,
+            unitsAllowance: 30000,
+            unitsRemaining: 29910,
+          },
           dataOut: { bytes: 0, freeBytes: 100_000_000, overageBytes: 0, overageCredits: 0 },
         },
         tenants: { live: SAMPLE_REPORT.tenants.live, test: null },
@@ -346,6 +518,10 @@ describe('UsagePage', () => {
 
     await screen.findByText('2026-07');
     expect(screen.getByText(/confined to a single app context/i)).toBeInTheDocument();
+    // The read units of a confined credential count only its public cache hits, and the notice says so.
+    expect(screen.getByText(/read units, where shown, count only public cache hits/)).toBeInTheDocument();
+    const units = screen.getByRole('group', { name: 'Read units' });
+    expect(within(within(units).getByText('Read units used').parentElement as HTMLElement).getByText('90')).toBeInTheDocument();
   });
 
   it('shows the error alert when the report fails to load', async () => {

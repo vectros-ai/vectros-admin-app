@@ -158,8 +158,8 @@ export function RoleEditor(): React.JSX.Element {
   // override-aware) — suggests namespace names in the ScopeEditor's
   // data-scope field. Every registered namespace, not just entity-backed
   // ones: authoring a data-scope filter doesn't require the namespace to be
-  // entity-backed. A caller may still type an unregistered name — this is a
-  // suggestion list, not a gate. Same registry client ProfileEditor.tsx uses.
+  // entity-backed. A caller may still type an unregistered name, which the editor
+  // marks (the backend refuses a write that adds a value in one). Same registry client ProfileEditor.tsx uses.
   const {
     namespaces: registeredNamespaces,
     isLoading: namespacesLoading,
@@ -753,6 +753,9 @@ function DeleteRoleDialog({
     },
   });
 
+  // The server's reason for a refused delete (e.g. the 409 naming the trigger rule or issuer that still uses the role).
+  const deleteErrorDetail = extractErrorMessage(mutation.error);
+
   const hasRefs = referencingCount > 0;
   const canDelete = profilesLoaded && !hasRefs && !mutation.isPending;
 
@@ -782,6 +785,11 @@ function DeleteRoleDialog({
           {mutation.isError && (
             <ApiErrorAlert error={mutation.error}>
               <FormattedMessage id="access.roles.deleteConfirm.errorBody" />
+              {deleteErrorDetail && (
+                <Typography variant="caption" component="p" sx={{ mt: 0.5, opacity: 0.85 }}>
+                  {deleteErrorDetail}
+                </Typography>
+              )}
             </ApiErrorAlert>
           )}
           <Typography component="div" color="text.secondary">

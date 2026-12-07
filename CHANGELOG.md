@@ -3,6 +3,35 @@
 All notable changes to the Vectros Admin App are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
+## 0.27.0 — 2026-12-06
+
+### Added
+
+- The Logs page states that a search covers at most 7 days, and its custom time range turns red and disables Fetch logs when it spans more. A search that does not finish in time is not retried automatically: narrow the range or add a filter.
+- The access profile editor, and for an account owner the member page, show a profile's identity projection: the identity claims the app context declares, from the member's identity provider, updated each time the member signs in to that app context (the update at each sign-in needs API 0.52.0 or later).
+- The usage page shows the read units used, included and remaining (a read call counts three units, a public cache hit one), and the number of address geocoding lookups beside their credits. For a credential confined to one app context, read units count only public cache hits.
+
+### Changed
+
+- **The app is built on SDK 0.52.0.**
+- The warning beside a scope namespace that is not registered for the app context (in a role's or access profile's scope or an access profile's identity overrides, including the access profile the key wizard creates) now says you can't add it until the namespace is registered: the API refuses a write that adds a value in an unregistered namespace (API 0.52.0 or later).
+
+### Fixed
+
+- The usage page's notice for a credential confined to one app context now says that read calls and data out show 0 used and only their overage credits narrow to the context. It said their overage figures narrowed too.
+- A member who holds no access profile in the default app context now opens from the profile editor's "View member" link, and for an account owner from any link to the member page. When the member cannot be shown, the page says why. It showed "Couldn't load this member."
+- A log search with an empty To field now runs up to now. It failed.
+- Fetch logs now stays off while the From field is empty, and the page asks you to pick a From time. A search with an empty From failed.
+- The member page keeps the access profiles it already shows when reloading them fails. It replaced them with an error.
+- The Trigger failures page says a failure is kept for 30 days after it first failed, unless a later retry of the same firing succeeds first. It said the page showed what is currently broken.
+- When a role cannot be deleted, the error now shows the API's reason, such as a trigger rule or an issuer's self-signup policy in the app context that still uses the role (API 0.52.0 or later refuses that delete), and says to remove it there first. It said only to try again.
+
+### Security
+
+- **Signing out no longer remembers the page you left** as the place to return to at the next sign-in.
+- **Updated React Router to 8.5.3** to pick up fixes for published security advisories.
+- **Updated the `cross-spawn` build-time dependency to 7.1.2** to pick up a fix for a published command-injection advisory on Windows.
+
 ## 0.26.0 — 2026-11-25
 
 ### Added
@@ -418,14 +447,7 @@ Adoption of the platform's 0.43.0 API surface.
 
 ### Changed
 
-- **Scrubbed "partner" framing from code comments** (`api/developerApi.ts`, `api/vectrosApi.ts`,
-  `main.tsx`, `pages/protected/{ContextsPage,ContextDetailPage,LogsPage,MembersPage}.tsx`).
-  This is a public-mirrored reference app whose reader is a developer building on the Vectros
-  API, never a "partner" — comment prose (`partner API` → `Vectros API`, `partner-API bearer` →
-  `Vectros API bearer`, `Partner Dev Admins` → `Admins`, `partner forks`/`a real partner` →
-  `forks`/`a real account`) now matches that customer-POV bar. Comment prose only — no real API
-  symbols renamed (`setPartnerApiTokenMinter`, `partnerId`, `partnerUserId`, and backend
-  identifiers like the `wirePartnerApiTokenMinter` import are unaffected).
+- **Code comments now describe the reader as a developer building on the Vectros API.**
 
 ## 0.18.0 — 2026-08-27
 

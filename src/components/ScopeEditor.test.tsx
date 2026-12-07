@@ -1536,7 +1536,7 @@ describe('<ScopeEditor> data-scope filters', () => {
 
     const namespaceInput = screen.getByRole('combobox', { name: /scope/i });
     await user.type(namespaceInput, 'ghost-ns');
-    expect(await screen.findByText(/not registered for this context/i)).toBeInTheDocument();
+    expect(await screen.findByText("Not registered for this context — you can't add it until the namespace is registered.")).toBeInTheDocument();
 
     await user.clear(namespaceInput);
     await user.type(namespaceInput, 'team');

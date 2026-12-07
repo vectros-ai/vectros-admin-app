@@ -112,8 +112,8 @@ export const accessQueryKeys = {
     ['schemas', 'entity-surface', tenantId, contextId] as const,
 
   /** Schemas bindable to the `user` surface, for one tenant (no context — see EntitiesTab's own note on why `entitySurfaceSchemas` IS context-keyed; a member's payload schema is read through the same default-context bearer MembersPage/usePrincipalDirectory already use). */
-  userSurfaceSchemas: (tenantId: string): readonly ['schemas', 'user-surface', string] =>
-    ['schemas', 'user-surface', tenantId] as const,
+  userSurfaceSchemas: (tenantId: string, contextId?: string): readonly ['schemas', 'user-surface', string, string] =>
+    ['schemas', 'user-surface', tenantId, contextId ?? ''] as const,
 
   /** One member's access profiles across EVERY app context (the OWNER-gated developer-API cross-context view — see `developerApi.ts#listUserProfiles`). */
   memberProfiles: (tenantId: string, memberId: string): readonly ['memberProfiles', string, string] =>
@@ -122,4 +122,14 @@ export const accessQueryKeys = {
   /** One member's identity record (`GET /v1/users/{id}`), for MemberDetailPage. */
   member: (tenantId: string, memberId: string): readonly ['members', string, string] =>
     ['members', tenantId, memberId] as const,
+
+  /** The same member read through each app context it holds a profile in, when the default context cannot see it. */
+  // Nested under `member(...)` so invalidating a tenant's members also invalidates these reads.
+  memberInContexts: (
+    tenantId: string,
+    memberId: string,
+    linkedContextId: string,
+    profileListState: string,
+  ): readonly ['members', string, string, 'contexts', string, string] =>
+    ['members', tenantId, memberId, 'contexts', linkedContextId, profileListState] as const,
 } as const;

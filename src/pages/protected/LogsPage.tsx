@@ -146,6 +146,30 @@ type Resource = (typeof RESOURCES)[number];
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE'] as const;
 type Method = (typeof METHODS)[number];
 
+/** The longest time range one search may cover; the API refuses a longer one. */
+const MAX_WINDOW_DAYS = 7;
+
+/** The error code of a search that did not finish in time: running the same search again would time out again. */
+export const LOG_SEARCH_TIMED_OUT = 'LOG_SEARCH_TIMED_OUT';
+
+type RetryOption = boolean | number | ((failureCount: number, error: unknown) => boolean) | undefined;
+
+/**
+ * Whether a failed logs query is retried automatically. A search that timed out is NOT retried, because the same window and filters would scan
+ * the same logs and time out again (the user narrows the range or adds a filter instead). Every other failure follows the app's own default
+ * ({@code defaultRetry}, the query client's setting), so this page adds no retry policy of its own.
+ */
+export function shouldRetryLogsQuery(failureCount: number, error: unknown, defaultRetry: RetryOption): boolean {
+  if (error instanceof VectrosError) {
+    const body = error.body as { errorCode?: string } | undefined;
+    if (body?.errorCode === LOG_SEARCH_TIMED_OUT) return false;
+  }
+  if (typeof defaultRetry === 'function') return defaultRetry(failureCount, error);
+  if (typeof defaultRetry === 'number') return failureCount < defaultRetry;
+  if (typeof defaultRetry === 'boolean') return defaultRetry;
+  return failureCount < 3;   // TanStack Query's own default when none is configured
+}
+
 /** Quick-pick time windows shown as chips above the datetime pickers. */
 const PRESETS = [
   { id: 'logs.presetLast30m', minutes: 30 },
@@ -276,7 +300,8 @@ function defaultPendingFilters(): LogFilters {
 function buildApiRequest(filters: LogFilters): AdminLogsQuery {
   return {
     startTime: localDateTimeToIsoUtc(filters.startTime),
-    endTime: localDateTimeToIsoUtc(filters.endTime),
+    // an empty To is left out: the API reads that as now
+    ...(filters.endTime ? { endTime: localDateTimeToIsoUtc(filters.endTime) } : {}),
     limit: DEFAULT_LIMIT,
     ...(filters.resource ? { resource: filters.resource } : {}),
     ...(filters.method ? { method: filters.method } : {}),
@@ -412,7 +437,25 @@ export function LogsPage(): React.JSX.Element {
       new Date(pendingFilters.endTime).getTime()
     );
   }, [pendingFilters.startTime, pendingFilters.endTime]);
-  const applyDisabled = keyIdInvalid || timeRangeInvalid;
+  // The API refuses a window longer than this (a 400), so the pickers say so and Apply stays off until the range fits. Exactly this long is allowed.
+  const timeRangeTooLong = useMemo<boolean>(() => {
+    // An empty end means "now" (the API's default), so a start more than 7 days back is too long with no end picked too.
+    if (!pendingFilters.startTime) return false;
+    const end = pendingFilters.endTime ? new Date(pendingFilters.endTime).getTime() : Date.now();
+    return end - new Date(pendingFilters.startTime).getTime() > MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  }, [pendingFilters.startTime, pendingFilters.endTime]);
+  // An empty From cannot be searched (its conversion to UTC throws), so Fetch stays off until one is picked; an empty To means now.
+  const startTimeMissing = !pendingFilters.startTime;
+  const applyDisabled = keyIdInvalid || timeRangeInvalid || timeRangeTooLong || startTimeMissing;
+  // The same checks on the filters about to be applied: commitFilters runs before the re-render, so the values above still describe the previous filters.
+  const filtersSearchable = (f: LogFilters): boolean => {
+    if (f.keyId !== '' && !KEY_ID_PATTERN.test(f.keyId)) return false;
+    if (!f.startTime) return false;
+    const start = new Date(f.startTime).getTime();
+    const end = f.endTime ? new Date(f.endTime).getTime() : Date.now();
+    if (f.endTime && start >= end) return false;
+    return end - start <= MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  };
 
   // Keyed on the selected context too: changing the context filter re-queries on
   // its own once a fetch has run.
@@ -421,6 +464,8 @@ export function LogsPage(): React.JSX.Element {
   const queryKey = queryKeyFor(appliedFilters);
   const logsQuery = useQuery<AdminLogsResponse>({
     queryKey,
+    retry: (failureCount, error) =>
+      shouldRetryLogsQuery(failureCount, error, queryClient.getDefaultOptions().queries?.retry as RetryOption),
     queryFn: () => {
       if (appliedFilters === null) {
         // Guarded by `enabled` below; this branch is unreachable but
@@ -482,7 +527,7 @@ export function LogsPage(): React.JSX.Element {
    */
   const commitFilters = (next: LogFilters): void => {
     setPendingFilters(next);
-    if (appliedFilters !== null && !applyDisabled) setAppliedFilters(next);
+    if (appliedFilters !== null && filtersSearchable(next)) setAppliedFilters(next);
   };
 
   /** Discrete time-horizon pick: select the preset, set the window, re-query. */
@@ -648,7 +693,7 @@ export function LogsPage(): React.JSX.Element {
               onChange={(e) => setTimeField('startTime', e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
               sx={{ width: 200 }}
-              error={timeRangeInvalid}
+              error={timeRangeInvalid || timeRangeTooLong || startTimeMissing}
             />
             <TextField
               size="small"
@@ -658,7 +703,7 @@ export function LogsPage(): React.JSX.Element {
               onChange={(e) => setTimeField('endTime', e.target.value)}
               slotProps={{ inputLabel: { shrink: true } }}
               sx={{ width: 200 }}
-              error={timeRangeInvalid}
+              error={timeRangeInvalid || timeRangeTooLong}
             />
 
             <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
@@ -672,9 +717,22 @@ export function LogsPage(): React.JSX.Element {
             <Typography variant="caption" color="text.secondary">
               <FormattedMessage id="logs.contextHelp" />
             </Typography>
+            <Typography variant="caption" color="text.secondary">
+              <FormattedMessage id="logs.timeRangeLimit" values={{ days: MAX_WINDOW_DAYS }} />
+            </Typography>
             {timeRangeInvalid && (
               <Typography variant="caption" color="error">
                 <FormattedMessage id="logs.timeRangeInvalid" />
+              </Typography>
+            )}
+            {timeRangeTooLong && (
+              <Typography variant="caption" color="error">
+                <FormattedMessage id="logs.timeRangeTooLong" values={{ days: MAX_WINDOW_DAYS }} />
+              </Typography>
+            )}
+            {startTimeMissing && (
+              <Typography variant="caption" color="error">
+                <FormattedMessage id="logs.startTimeMissing" />
               </Typography>
             )}
           </Stack>

@@ -195,7 +195,7 @@ describe('ContextsPage', () => {
       await screen.findByRole('heading', { level: 1, name: /app contexts/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/an app context is a namespace you define/i),
+      screen.getByText(/an app context is a space you define/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /create app context/i }),

@@ -125,7 +125,12 @@ ReactDOM.createRoot(rootElement).render(
               outside the Router since it is not route-scoped.
             */}
             <VersionUpdateBanner currentVersion={APP_VERSION} />
-            <BrowserRouter>
+            {/*
+              Navigations are applied as ordinary state updates: as React transitions,
+              sign-out would render the cleared user first on the page being left, and
+              the auth guard would keep that page as the next sign-in's return target.
+            */}
+            <BrowserRouter useTransitions={false}>
               <AuthProvider provider={authProvider}>
                 {/*
                   CurrentTenantProvider is inside AuthProvider because it reads
