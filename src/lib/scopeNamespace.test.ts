@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  SCOPE_RESERVED_NAMESPACES,
   namespaceFromScopeKey,
   scopeKey,
   validateScopeNamespace,
@@ -24,9 +25,16 @@ describe('validateScopeNamespace', () => {
   });
 
   it('rejects reserved namespaces', () => {
-    for (const ns of ['user', 'self', 'tenant', 'context', 'scope']) {
+    for (const ns of SCOPE_RESERVED_NAMESPACES) {
       expect(validateScopeNamespace(ns)).toEqual({ code: 'reserved', namespace: ns });
     }
+  });
+
+  it('reserves exactly the platform\'s ten forbidden namespaces', () => {
+    // A copy of the platform's forbidden set: a change on either side must change this test.
+    expect([...SCOPE_RESERVED_NAMESPACES].sort()).toEqual(
+      ['context', 'document', 'entity', 'lookup', 'record', 'scope', 'self', 'tenant', 'user', 'versions'],
+    );
   });
 
   it('rejects grammar violations', () => {

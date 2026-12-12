@@ -40,9 +40,9 @@ vi.mock('../../api/vectrosApi', async (importOriginal) => {
 const SAMPLE_REPORT = {
   period: '2026-07',
   credits: {
-    used: 49,
+    used: 62,
     limit: 1000,
-    remaining: 951,
+    remaining: 938,
     breakdown: {
       searchQueries: 12,
       searchIngest: 5,
@@ -55,6 +55,12 @@ const SAMPLE_REPORT = {
       scriptExecution: 7,
       publicAccess: 3,
       geocodeStored: 1,
+      dataExport: 2,
+      readAccessLog: 1,
+      setupOperations: 4,
+      tokenMints: 1,
+      webhookAttempts: 2,
+      publicSearchReindex: 3,
     },
   },
   reads: {
@@ -62,7 +68,7 @@ const SAMPLE_REPORT = {
     dataOut: { bytes: 52_400_000, freeBytes: 100_000_000, overageBytes: 0, overageCredits: 0 },
   },
   tenants: {
-    live: { id: 'tnt_live_001', credits: { used: 37 } },
+    live: { id: 'tnt_live_001', credits: { used: 50 } },
     test: { id: 'tnt_test_001', credits: { used: 12 } },
   },
   contexts: [
@@ -98,9 +104,9 @@ describe('UsagePage', () => {
 
     // Headline credit numbers + the billing period chip.
     expect(await screen.findByText('2026-07')).toBeInTheDocument();
-    expect(screen.getByText('49')).toBeInTheDocument();
+    expect(screen.getByText('62')).toBeInTheDocument();
     expect(screen.getByText('1,000')).toBeInTheDocument();
-    expect(screen.getByText('951')).toBeInTheDocument();
+    expect(screen.getByText('938')).toBeInTheDocument();
 
     // Category breakdown rows.
     const breakdown = screen.getByRole('table', { name: /credit breakdown/i });
@@ -117,7 +123,7 @@ describe('UsagePage', () => {
     // Live/test split.
     const envs = screen.getByRole('table', { name: /usage by environment/i });
     expect(within(envs).getByText('Live')).toBeInTheDocument();
-    expect(within(envs).getByText('37')).toBeInTheDocument();
+    expect(within(envs).getByText('50')).toBeInTheDocument();
     expect(within(envs).getByText('Test')).toBeInTheDocument();
 
     // Per-context attribution.
@@ -126,7 +132,7 @@ describe('UsagePage', () => {
     expect(within(contexts).getByText('staging-eval')).toBeInTheDocument();
   });
 
-  // Proves the eleven categories the API reports today all RENDER, and that they add
+  // Proves every category in the fixture (all seventeen the API reports) RENDERS, and that they add
   // up to the headline.
   //
   // ⚠️ It does NOT catch a category neither this fixture nor BREAKDOWN_ROWS has
@@ -160,7 +166,7 @@ describe('UsagePage', () => {
     renderPage(vi.fn().mockResolvedValue(SAMPLE_REPORT));
 
     const breakdown = await screen.findByRole('table', { name: /credit breakdown/i });
-    expect(within(breakdown).getByText('Script execution time')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Script execution')).toBeInTheDocument();
     expect(within(breakdown).getByText('7')).toBeInTheDocument();
     // The figure covers trigger firings AND synchronous script-execution calls
     // together, so an account that runs no triggers can still be charged on this
@@ -185,6 +191,19 @@ describe('UsagePage', () => {
     const rowFor = (label: string) => within(breakdown).getByText(label).closest('tr') as HTMLElement;
     expect(within(rowFor('Public access')).getByText('3')).toBeInTheDocument();
     expect(within(rowFor('Address geocoding')).getByText('1')).toBeInTheDocument();
+  });
+
+  it('itemises data export, the read-access log, setup operations, token mints, webhook attempts and public search re-indexing', async () => {
+    renderPage(vi.fn().mockResolvedValue(SAMPLE_REPORT));
+
+    const breakdown = await screen.findByRole('table', { name: /credit breakdown/i });
+    const rowFor = (label: string) => within(breakdown).getByText(label).closest('tr') as HTMLElement;
+    expect(within(rowFor('Data export')).getByText('2')).toBeInTheDocument();
+    expect(within(rowFor('Read-access log')).getByText('1')).toBeInTheDocument();
+    expect(within(rowFor('Setup operations')).getByText('4')).toBeInTheDocument();
+    expect(within(rowFor('Token mints')).getByText('1')).toBeInTheDocument();
+    expect(within(rowFor('Webhook attempts')).getByText('2')).toBeInTheDocument();
+    expect(within(rowFor('Re-indexing for public search')).getByText('3')).toBeInTheDocument();
   });
 
   it('lists public cache hits as shared with the read allowance, and says why overage can exceed used minus allowance', async () => {
@@ -387,7 +406,7 @@ describe('UsagePage', () => {
       }),
     );
 
-    expect(await screen.findByText('49')).toBeInTheDocument();
+    expect(await screen.findByText('62')).toBeInTheDocument();
     // Both the limit and remaining slots say Unlimited on an unlimited plan.
     expect(screen.getAllByText('Unlimited')).toHaveLength(2);
   });

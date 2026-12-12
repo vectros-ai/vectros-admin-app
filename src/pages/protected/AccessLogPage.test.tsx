@@ -94,12 +94,31 @@ const SAMPLE_PAGE = { data: SAMPLE_ROWS, nextCursor: null } satisfies ReadAccess
 
 interface ClientOverrides {
   getAccessLog?: ReturnType<typeof vi.fn>;
+  listNamespaces?: ReturnType<typeof vi.fn>;
+}
+
+/** The namespace registry: `org` and `client` tenant-wide, and `team` registered by
+ *  `ctx_intake` alone. `GET /v1/namespaces` returns the tenant-wide rows without a
+ *  `contextId` and only that context's own rows with one. */
+function defaultListNamespaces(): ReturnType<typeof vi.fn> {
+  return vi.fn().mockImplementation((req?: { contextId?: string }) =>
+    Promise.resolve(
+      req?.contextId === undefined
+        ? { data: [{ namespace: 'org', entityBacked: true }, { namespace: 'client', entityBacked: true }], nextCursor: null }
+        : req.contextId === 'ctx_intake'
+          ? { data: [{ namespace: 'team', entityBacked: false, contextId: 'ctx_intake' }], nextCursor: null }
+          : { data: [], nextCursor: null },
+    ),
+  );
 }
 
 function makeMockClient(o: ClientOverrides = {}) {
   return {
     auth: {
       getAccessLog: o.getAccessLog ?? vi.fn().mockResolvedValue(SAMPLE_PAGE),
+    },
+    identity: {
+      listNamespaces: o.listNamespaces ?? defaultListNamespaces(),
     },
   };
 }
@@ -161,6 +180,33 @@ async function pickOption(
 ): Promise<void> {
   await user.click(screen.getByLabelText(labelRe));
   await user.click(await screen.findByRole('option', { name: optionRe }));
+}
+
+/** The subject-kind field: free entry with suggestions. */
+function subjectKindInput(): HTMLElement {
+  return screen.getByRole('combobox', { name: /subject type/i });
+}
+
+/** Replace the subject kind by typing it (a suggestion or not). */
+async function typeSubjectKind(
+  user: ReturnType<typeof userEvent.setup>,
+  kind: string,
+): Promise<void> {
+  await user.clear(subjectKindInput());
+  await user.type(subjectKindInput(), kind);
+}
+
+/** Pick a suggested subject kind from the field's list. */
+async function pickSubjectKind(
+  user: ReturnType<typeof userEvent.setup>,
+  optionRe: RegExp,
+): Promise<void> {
+  await user.click(subjectKindInput());
+  await user.click(await screen.findByRole('option', { name: optionRe }));
+}
+
+function lastPayload(client: ReturnType<typeof makeMockClient>): Record<string, unknown> {
+  return getAccessLogMock(client).mock.calls.at(-1)?.[0] as Record<string, unknown>;
 }
 
 /** Fill the required identity axes (context + subject id) so Fetch enables. */
@@ -342,6 +388,19 @@ describe('AccessLogPage', () => {
     expect(payload.action).toBe('read');
   });
 
+  it('offers the export action: a data export that revealed sensitive values is logged as export', async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    await fillRequired(user);
+    await user.click(screen.getByLabelText(/^action$/i));
+    await user.click(await screen.findByRole('option', { name: /^export$/i }));
+
+    await user.click(screen.getByRole('button', { name: /fetch disclosures/i }));
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalled());
+    const payload = getAccessLogMock(client).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.action).toBe('export');
+  });
+
   it('converts the from/to window to ISO-8601 UTC', async () => {
     const user = userEvent.setup();
     const { client } = renderPage();
@@ -422,7 +481,7 @@ describe('AccessLogPage', () => {
     const user = userEvent.setup();
     const { client } = renderPage();
     await selectContext(user, /ctx_intake/i);
-    await pickOption(user, /subject type/i, /^org$/i);
+    await pickSubjectKind(user, /^org$/i);
     await user.type(screen.getByLabelText(/subject id/i), 'org_42');
     await user.click(screen.getByRole('button', { name: /fetch disclosures/i }));
 
@@ -430,6 +489,117 @@ describe('AccessLogPage', () => {
     const payload = getAccessLogMock(client).mock.calls.at(-1)?.[0] as Record<string, unknown>;
     expect(payload.subjectType).toBe('org');
     expect(payload.subjectId).toBe('org_42');
+  });
+
+  it('queries a subject of a namespace the context registered itself (team)', async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    await selectContext(user, /ctx_intake/i);
+    await pickSubjectKind(user, /^team$/i);
+    await user.type(screen.getByLabelText(/subject id/i), 'team_7');
+    await user.click(screen.getByRole('button', { name: /fetch disclosures/i }));
+
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalled());
+    const payload = getAccessLogMock(client).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.subjectType).toBe('team');
+    expect(payload.subjectId).toBe('team_7');
+  });
+
+  it('suggests user and the namespaces registered for the chosen context', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await selectContext(user, /engineering/i);
+    await user.click(subjectKindInput());
+    await screen.findByRole('option', { name: /^org$/i });
+    const offered = screen.getAllByRole('option').map((o) => o.textContent);
+    // `team` is registered by ctx_intake alone, so engineering does not offer it.
+    expect(offered).toEqual(['user', 'org', 'client']);
+  });
+
+  it('queries a namespace no context registered: the server accepts any valid kind', async () => {
+    // A namespace deleted after its disclosures were logged still has history to account for.
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    await selectContext(user, /engineering/i);
+    await typeSubjectKind(user, ' Retired_NS ');
+    await user.type(screen.getByLabelText(/subject id/i), 'r_1');
+    await user.click(screen.getByRole('button', { name: /fetch disclosures/i }));
+
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalled());
+    // Trimmed and lower-cased, as the server reads it.
+    expect(lastPayload(client).subjectType).toBe('retired_ns');
+    expect(lastPayload(client).subjectId).toBe('r_1');
+  });
+
+  it('refuses a reserved or malformed subject kind before sending anything', async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    await fillRequired(user);
+    const fetchButton = screen.getByRole('button', { name: /fetch disclosures/i });
+    for (const kind of ['record', 'lookup', '1team', 'x']) {
+      await typeSubjectKind(user, kind);
+      expect(fetchButton).toBeDisabled();
+      expect(screen.getByText(/some names are reserved/i)).toBeInTheDocument();
+    }
+    // `user` is reserved as a namespace but is the principal kind: accepted.
+    await typeSubjectKind(user, 'user');
+    expect(fetchButton).toBeEnabled();
+    expect(screen.queryByText(/some names are reserved/i)).not.toBeInTheDocument();
+    expect(getAccessLogMock(client)).not.toHaveBeenCalled();
+  });
+
+  it('keeps the field usable when the namespace registry cannot be read', async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage({
+      client: makeMockClient({ listNamespaces: vi.fn().mockRejectedValue(new Error('registry down')) }),
+    });
+    await selectContext(user, /ctx_intake/i);
+    expect(
+      await screen.findByText(/could not load the namespaces registered for this context/i),
+    ).toBeInTheDocument();
+
+    await typeSubjectKind(user, 'org');
+    await user.type(screen.getByLabelText(/subject id/i), 'org_42');
+    await user.click(screen.getByRole('button', { name: /fetch disclosures/i }));
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalled());
+    expect(lastPayload(client).subjectType).toBe('org');
+  });
+
+  it('keeps the applied subject when the context changes: same kind, same id, new context', async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    await selectContext(user, /ctx_intake/i);
+    await pickSubjectKind(user, /^org$/i);
+    await user.type(screen.getByLabelText(/subject id/i), 'org_42');
+    await user.click(screen.getByRole('button', { name: /fetch disclosures/i }));
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalledTimes(1));
+
+    await pickOption(user, /context/i, /^engineering$/i);
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalledTimes(2));
+    expect(lastPayload(client)).toMatchObject({
+      contextId: 'engineering',
+      subjectType: 'org',
+      subjectId: 'org_42',
+    });
+    expect(subjectKindInput()).toHaveValue('org');
+  });
+
+  it('an un-fetched subject-kind edit is applied by Fetch, never by itself', async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    await fillRequired(user, 'org_42');
+    await user.click(screen.getByRole('button', { name: /fetch disclosures/i }));
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalledTimes(1));
+
+    // Editing the kind alone must not query `org:` + the applied id.
+    await typeSubjectKind(user, 'org');
+    await user.click(screen.getByRole('button', { name: /^revealed$/i }));
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalledTimes(2));
+    expect(lastPayload(client).subjectType).toBe('user');
+
+    await user.click(screen.getByRole('button', { name: /fetch disclosures/i }));
+    await waitFor(() => expect(getAccessLogMock(client)).toHaveBeenCalledTimes(3));
+    expect(lastPayload(client)).toMatchObject({ subjectType: 'org', subjectId: 'org_42' });
   });
 
   it('re-mints the bearer for the NEW context when the context selector changes', async () => {

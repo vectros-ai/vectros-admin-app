@@ -47,6 +47,7 @@ import { useMemo, useState } from 'react';
 import {
   Alert,
   AlertTitle,
+  Autocomplete,
   Box,
   Button,
   Chip,
@@ -78,25 +79,52 @@ import { ApiErrorAlert, LoadingBlock, SubmitButton } from '@vectros-ai/react';
 
 import { useActiveTenantId } from '../../auth';
 import { vectrosApiClient, VectrosError } from '../../api/vectrosApi';
-import type { GetAccessLogRequest, ReadAccessLogPage, ReadAccessLogRow } from '../../api/vectrosApi';
+import type { GetAccessLogRequest, ReadAccessLogPage, ReadAccessLogRow, Vectros } from '../../api/vectrosApi';
 import { useDeveloperApi } from '../../api/developerApi';
 import type { AppContextSummary } from '../../api/developerApi';
 import { accessQueryKeys } from '../../lib/accessQueryKeys';
 import { drainPages, AUTH_PAGE_SIZE } from '../../lib/drainPages';
+import { useNamespaceRegistry } from '../../lib/namespaceRegistry';
+import { validateScopeNamespace } from '../../lib/scopeNamespace';
 
 // ---------------------------------------------------------------------------
-// Constants — mirror the server's accepted subject types + actions. Out-of-list
-// values are rejected with 400, so keeping these aligned avoids a round-trip to
-// discover an invalid pick. There is no automated frontend-drift check today.
+// Constants — the server's accepted subject kinds + actions. Out-of-range
+// values are rejected with 400, so checking them here avoids a round-trip to
+// discover an invalid pick. The action list is checked against the SDK's own
+// type at compile time (below).
+//
+// A subject kind is NOT a list: it is `user`, or ANY namespace that passes the
+// platform's namespace grammar, registered or not. The server checks the
+// grammar only (it never reads the registry on this query), and a kind with no
+// logged disclosures is simply an empty page. That matters for an accounting
+// of disclosures: a namespace a tenant has since deleted still has history to
+// query. The registered namespaces are offered as suggestions only.
 // ---------------------------------------------------------------------------
 
-/** Subject kinds the accounting query accepts. */
-const SUBJECT_TYPES = ['user', 'client', 'org'] as const;
-type SubjectType = (typeof SUBJECT_TYPES)[number];
+/** The subject kind for a principal (a user); every other kind is a namespace. */
+const USER_SUBJECT_TYPE = 'user';
+type SubjectType = string;
 
-/** Actions a logged read can carry. `''` = all actions. */
-const ACTIONS = ['read', 'list', 'lookup', 'search', 'rag'] as const;
+/** The kind as the server reads it: trimmed and lower-cased. */
+function normalizeSubjectType(raw: string): SubjectType {
+  return raw.trim().toLowerCase();
+}
+
+/** True when the server would accept `kind`: `user`, or a valid, unreserved namespace. */
+function isValidSubjectType(kind: SubjectType): boolean {
+  return kind === USER_SUBJECT_TYPE || validateScopeNamespace(kind) === null;
+}
+
+/** Actions a logged disclosure can carry: the read-path calls, and `export` (a data
+ *  export that revealed sensitive values). `''` = all actions. */
+const ACTIONS = ['read', 'list', 'lookup', 'search', 'rag', 'export'] as const;
 type Action = (typeof ACTIONS)[number];
+
+/** Compile-time drift gate: an action the API reports and this filter does not
+ *  offer stops `tsc`. To fix a failure here, add the action above. */
+type UnofferedAction = Exclude<Vectros.ReadAccessLogResponse.Action, Action>;
+const _actionsAreExhaustive: [UnofferedAction] extends [never] ? true : never = true;
+void _actionsAreExhaustive;
 
 /** Tri-state for the revealed-sensitive filter. `any` omits the filter from the
  *  request; `revealed`/`masked` send `revealedSensitive` true/false. */
@@ -154,7 +182,7 @@ interface AccessLogFilters {
 function defaultPendingFilters(): AccessLogFilters {
   return {
     contextId: '',
-    subjectType: 'user',
+    subjectType: USER_SUBJECT_TYPE,
     subjectId: '',
     action: '',
     revealed: 'any',
@@ -172,7 +200,7 @@ function defaultPendingFilters(): AccessLogFilters {
 function buildApiRequest(filters: AccessLogFilters): GetAccessLogRequest {
   return {
     contextId: filters.contextId,
-    subjectType: filters.subjectType,
+    subjectType: normalizeSubjectType(filters.subjectType),
     // Trimmed to match the Fetch gate (which trims before deciding "present")
     // and to avoid sending a trailing-space id the server would fail to match.
     subjectId: filters.subjectId.trim(),
@@ -280,7 +308,8 @@ export function AccessLogPage(): React.JSX.Element {
   }, [pendingFilters.from, pendingFilters.to]);
   const missingRequired =
     pendingFilters.contextId === '' || pendingFilters.subjectId.trim() === '';
-  const applyDisabled = missingRequired || timeRangeInvalid;
+  const subjectTypeInvalid = !isValidSubjectType(normalizeSubjectType(pendingFilters.subjectType));
+  const applyDisabled = missingRequired || timeRangeInvalid || subjectTypeInvalid;
 
   // Cursor-paginated query. Keyed on the applied filters; each page follows the
   // previous page's `nextCursor` via `startFrom`. The bearer is minted for the
@@ -337,7 +366,7 @@ export function AccessLogPage(): React.JSX.Element {
   // ---- handlers ---------------------------------------------------------
 
   /**
-   * Commit a single discrete control (context, subject type, action, revealed).
+   * Commit a single discrete control (context, action, revealed).
    * It updates the form, and — once an initial fetch has happened — re-queries
    * immediately so the pick takes effect without a second Fetch press. The
    * change is applied ONTO the last-applied query, NOT onto the whole pending
@@ -354,6 +383,21 @@ export function AccessLogPage(): React.JSX.Element {
       prev === null ? null : ({ ...prev, [field]: value } as AccessLogFilters),
     );
   };
+
+  // Suggested subject kinds: `user`, and each namespace registered for the
+  // chosen context (tenant-wide or its own). Suggestions only: any valid kind
+  // can be typed, and a failed registry read leaves the field usable.
+  const {
+    namespaces: registeredNamespaces,
+    isError: namespaceRegistryFailed,
+  } = useNamespaceRegistry(pendingFilters.contextId);
+  const subjectTypeSuggestions = useMemo(
+    () => [
+      USER_SUBJECT_TYPE,
+      ...registeredNamespaces.map((ns) => ns.namespace).filter((ns) => ns !== USER_SUBJECT_TYPE),
+    ],
+    [registeredNamespaces],
+  );
 
   /**
    * Re-run the applied query from its FIRST page. Not `refetch()`: on an
@@ -383,7 +427,7 @@ export function AccessLogPage(): React.JSX.Element {
   // The subject the loaded results describe (from the applied query, so it does
   // not shift while the operator edits the form before refetching).
   const appliedSubject = appliedFilters
-    ? `${appliedFilters.subjectType}:${appliedFilters.subjectId}`
+    ? `${normalizeSubjectType(appliedFilters.subjectType)}:${appliedFilters.subjectId.trim()}`
     : null;
 
   // ---- render -----------------------------------------------------------
@@ -459,23 +503,39 @@ export function AccessLogPage(): React.JSX.Element {
               )}
             </FormControl>
 
-            <FormControl size="small" sx={{ minWidth: 130 }} required>
-              <InputLabel id="access-log-subject-type-label">
-                <FormattedMessage id="accessLog.subjectTypeLabel" />
-              </InputLabel>
-              <Select
-                labelId="access-log-subject-type-label"
-                label={intl.formatMessage({ id: 'accessLog.subjectTypeLabel' })}
-                value={pendingFilters.subjectType}
-                onChange={(e) => commitFilter('subjectType', e.target.value as SubjectType)}
-              >
-                {SUBJECT_TYPES.map((t) => (
-                  <MenuItem key={t} value={t}>
-                    {t}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
+            {/* The kind is free entry with suggestions, edited like the subject id:
+                it takes effect on Fetch, never alone, so the applied query never
+                pairs one subject's id with another's kind. */}
+            <Autocomplete
+              freeSolo
+              size="small"
+              options={subjectTypeSuggestions}
+              value={pendingFilters.subjectType}
+              inputValue={pendingFilters.subjectType}
+              onInputChange={(_evt, v) =>
+                setPendingFilters((prev) => ({ ...prev, subjectType: v }))
+              }
+              onChange={(_evt, v) =>
+                setPendingFilters((prev) => ({ ...prev, subjectType: v ?? '' }))
+              }
+              sx={{ minWidth: 200 }}
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  required
+                  label={intl.formatMessage({ id: 'accessLog.subjectTypeLabel' })}
+                  error={subjectTypeInvalid}
+                  helperText={
+                    subjectTypeInvalid
+                      ? intl.formatMessage({ id: 'accessLog.subjectTypeInvalid' })
+                      : namespaceRegistryFailed && pendingFilters.contextId !== ''
+                        ? intl.formatMessage({ id: 'accessLog.subjectTypeSuggestionsError' })
+                        : undefined
+                  }
+                  inputProps={{ ...params.inputProps, spellCheck: false }}
+                />
+              )}
+            />
 
             <TextField
               size="small"

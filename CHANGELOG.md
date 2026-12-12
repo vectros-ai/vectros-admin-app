@@ -3,6 +3,26 @@
 All notable changes to the Vectros Admin App are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
+## 0.28.0 — 2026-12-11
+
+### Added
+
+- The access log's Action filter offers `export`: a data export that revealed sensitive values.
+
+### Changed
+
+- **The app is built on SDK 0.53.0.**
+- The access log's Subject type is typed instead of picked from `user`, `client` and `org`: it takes `user` or any namespace name, and suggests the namespaces registered for the app context. When those cannot be loaded, the field says so and still takes a typed name.
+- The usage table's "Script execution time" row is now "Script execution": its credits include the flat fee charged for each execution.
+
+### Fixed
+
+- The usage table lists every credit category: data export, read-access log, setup operations, token mints, webhook attempts and re-indexing for public search. The rows could add up to less than the credits used.
+- The scope and identity override editors refuse the namespace names `record`, `document`, `entity`, `versions` and `lookup`, which the API refuses. Saving one failed.
+- The usage page's estimate note says storage is charged weekly on the bytes held, and that its estimate is a month at your current stored bytes. It said final billing runs at the end of the cycle.
+- The confirmation shown before deleting an access profile says scoped keys bound to it start receiving 403 errors (401 on the inference endpoints). It said 401.
+- The confirmation shown before revoking a key says that anything still using the key starts receiving 403 errors once the cache flushes. It said 401.
+
 ## 0.27.0 — 2026-12-06
 
 ### Added

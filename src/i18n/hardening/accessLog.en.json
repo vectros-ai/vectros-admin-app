@@ -7,6 +7,8 @@
   "accessLog.filtersLegend": "Read-access query filters",
   "accessLog.contextLabel": "Context",
   "accessLog.subjectTypeLabel": "Subject type",
+  "accessLog.subjectTypeInvalid": "Enter \"user\" or a namespace: 2–32 characters, starting with a lowercase letter, using only lowercase letters, digits, - or _. Some names are reserved and can't be used.",
+  "accessLog.subjectTypeSuggestionsError": "Could not load the namespaces registered for this context, so none are suggested. You can still type a subject kind.",
   "accessLog.subjectIdLabel": "Subject ID",
   "accessLog.actionLabel": "Action",
   "accessLog.actionAll": "All actions",

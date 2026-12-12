@@ -186,6 +186,16 @@ describe('validateDataScope', () => {
     });
   });
 
+  it('rejects a namespace the platform reserves for a fixed surface or route segment', () => {
+    for (const ns of ['record', 'lookup']) {
+      const err = validateDataScope({
+        dimensions: [{ namespace: ns, values: ['x'], includeNull: false }],
+        passthrough: {},
+      });
+      expect(err).toEqual({ code: 'namespace', index: 0, error: { code: 'reserved', namespace: ns } });
+    }
+  });
+
   it('requires a value or the null opt-in', () => {
     const err = validateDataScope({
       dimensions: [{ namespace: 'org', values: [''], includeNull: false }],

@@ -75,6 +75,12 @@ const BREAKDOWN_ROWS = [
   { field: 'scriptExecution', labelId: 'usage.categoryScriptExecution' },
   { field: 'publicAccess', labelId: 'usage.categoryPublicAccess' },
   { field: 'geocodeStored', labelId: 'usage.categoryGeocoding' },
+  { field: 'dataExport', labelId: 'usage.categoryDataExport' },
+  { field: 'readAccessLog', labelId: 'usage.categoryReadAccessLog' },
+  { field: 'setupOperations', labelId: 'usage.categorySetupOperations' },
+  { field: 'tokenMints', labelId: 'usage.categoryTokenMints' },
+  { field: 'webhookAttempts', labelId: 'usage.categoryWebhookAttempts' },
+  { field: 'publicSearchReindex', labelId: 'usage.categoryPublicSearchReindex' },
 ] as const;
 
 /** Every credit-bearing `CreditBreakdown` key — i.e. all of them except the
@@ -566,7 +572,7 @@ export function UsagePage(): React.JSX.Element {
             </Card>
           )}
 
-          {/* The estimate caveat: storage finalizes at cycle end. */}
+          {/* The estimate caveat: the storage line is a forecast of the month at the current stored bytes (it is charged weekly). */}
           <Alert severity="info">
             <FormattedMessage id="usage.estimateNote" />
           </Alert>

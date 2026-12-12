@@ -297,6 +297,13 @@ describe('validateIdentityOverrides', () => {
     });
   });
 
+  it('rejects a namespace the platform reserves for a fixed surface or route segment', () => {
+    for (const ns of ['record', 'lookup']) {
+      const err = validateIdentityOverrides({ ...base, extras: [{ namespace: ns, value: 'x' }] });
+      expect(err).toEqual({ code: 'extraNamespace', index: 0, error: { code: 'reserved', namespace: ns } });
+    }
+  });
+
   it('accepts org and client as ORDINARY extras rows — no dedicated field, no refusal', () => {
     expect(
       validateIdentityOverrides({ ...base, extras: [{ namespace: 'org', value: 'org_123' }] }),

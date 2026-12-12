@@ -6,7 +6,7 @@
 // a lowercase letter first, then lowercase letters, digits, `_` or `-`.
 // `org` and `client` are NOT built-ins — they are ordinary
 // registrations, validated by the exact same grammar as any other namespace;
-// `user`, `self`, `tenant`, `context`, and `scope` are reserved and rejected.
+// The platform's forbidden names (see SCOPE_RESERVED_NAMESPACES) are rejected.
 // A namespace someone has actually registered is suggested (not enforced) via
 // the registry client in `namespaceRegistry.ts` — this module knows nothing
 // about the registry, only the grammar.
@@ -18,13 +18,26 @@
 /** A namespace is a lowercase letter followed by 1–31 of `[a-z0-9_-]` (2–32 total). */
 export const SCOPE_NAMESPACE_PATTERN = /^[a-z][a-z0-9_-]{1,31}$/;
 
-/** Reserved namespaces the platform rejects. */
+/**
+ * Reserved namespaces the platform rejects: a copy of the platform's own
+ * forbidden-namespace set, which the server applies to every namespace it is
+ * given (a scope key, an identity override, an access-log subject kind). `user`, `record`,
+ * `document` and `entity` name fixed surfaces a schema reference resolves
+ * before any namespace; `versions` and `lookup` are entity sub-path route
+ * segments. Keep the two lists identical: the test pins all ten, so a name
+ * added on one side fails a test here instead of a save there.
+ */
 export const SCOPE_RESERVED_NAMESPACES = [
   'user',
+  'record',
+  'document',
+  'entity',
   'self',
   'tenant',
   'context',
   'scope',
+  'versions',
+  'lookup',
 ] as const;
 
 /** An owned item may carry at most this many scope namespaces. */
