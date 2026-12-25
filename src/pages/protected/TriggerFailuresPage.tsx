@@ -169,7 +169,7 @@ export function TriggerFailuresPage(): React.JSX.Element {
   // failure leaves the selector on "All contexts" only — Fetch still works.
   const devApi = useDeveloperApi();
   const contextsQuery = useQuery({
-    queryKey: accessQueryKeys.appContexts(),
+    queryKey: accessQueryKeys.appContexts(tenant),
     queryFn: () =>
       drainPages<AppContextSummary>((startFrom) =>
         devApi.listAppContexts(startFrom, AUTH_PAGE_SIZE),

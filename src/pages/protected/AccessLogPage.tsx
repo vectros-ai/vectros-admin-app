@@ -79,7 +79,7 @@ import { ApiErrorAlert, LoadingBlock, SubmitButton } from '@vectros-ai/react';
 
 import { useActiveTenantId } from '../../auth';
 import { vectrosApiClient, VectrosError } from '../../api/vectrosApi';
-import type { GetAccessLogRequest, ReadAccessLogPage, ReadAccessLogRow, Vectros } from '../../api/vectrosApi';
+import type { GetAccessLogRequest, ReadAccessLogPage, ReadAccessLogRow } from '../../api/vectrosApi';
 import { useDeveloperApi } from '../../api/developerApi';
 import type { AppContextSummary } from '../../api/developerApi';
 import { accessQueryKeys } from '../../lib/accessQueryKeys';
@@ -115,16 +115,12 @@ function isValidSubjectType(kind: SubjectType): boolean {
   return kind === USER_SUBJECT_TYPE || validateScopeNamespace(kind) === null;
 }
 
-/** Actions a logged disclosure can carry: the read-path calls, and `export` (a data
- *  export that revealed sensitive values). `''` = all actions. */
+/** Actions an entry about a subject can carry: the read-path calls and `export` (a
+ *  data export that revealed sensitive values). `''` = all actions. `aggregate` is
+ *  left out on purpose: such an entry names no subject, and this page always asks
+ *  about one, so the option could only ever show an empty result. */
 const ACTIONS = ['read', 'list', 'lookup', 'search', 'rag', 'export'] as const;
 type Action = (typeof ACTIONS)[number];
-
-/** Compile-time drift gate: an action the API reports and this filter does not
- *  offer stops `tsc`. To fix a failure here, add the action above. */
-type UnofferedAction = Exclude<Vectros.ReadAccessLogResponse.Action, Action>;
-const _actionsAreExhaustive: [UnofferedAction] extends [never] ? true : never = true;
-void _actionsAreExhaustive;
 
 /** Tri-state for the revealed-sensitive filter. `any` omits the filter from the
  *  request; `revealed`/`masked` send `revealedSensitive` true/false. */
@@ -287,7 +283,7 @@ export function AccessLogPage(): React.JSX.Element {
   // enumerate" are both real failures here, not just a slow load.)
   const devApi = useDeveloperApi();
   const contextsQuery = useQuery({
-    queryKey: accessQueryKeys.appContexts(),
+    queryKey: accessQueryKeys.appContexts(tenant),
     queryFn: () =>
       drainPages<AppContextSummary>((startFrom) =>
         devApi.listAppContexts(startFrom, AUTH_PAGE_SIZE),

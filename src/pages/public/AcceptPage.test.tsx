@@ -18,75 +18,16 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 import { AuthProvider, CurrentTenantProvider } from '../../auth';
 import { AuthError } from '../../auth';
-import type * as InviteTokenModule from '../../invitations/token';
 import type { SignUpResult } from '../../auth';
+import { signUpPasswordFor } from '../../auth/signUpPassword';
 import { makeMockAuthProvider } from '../../test/mockAuthProvider';
 import type { FullMockProvider } from '../../test/mockAuthProvider';
-import type { InviteTokenDecodeResult } from '../../invitations/token';
 import { AcceptPage } from './AcceptPage';
 import { TestIntlProvider } from '../../test/intl';
 
-// ---------------------------------------------------------------------------
-// Mock the invite-token decoder.
-//
-// The real decoder is async + does ES256 signature verification
-// via jose against the platform's JWKS endpoint. That's exercised in
-// `src/invitations/token.test.ts` with mocked jose.
-//
-// HERE we want AcceptPage tests to assert AcceptPage's logic given a
-// specific decoder result, without engaging jose at all (jsdom has no real
-// JWKS server). The mock below mimics the *structural* earlier synchronous
-// behavior of decodeInviteToken — enough for the existing tests' makeToken-
-// driven token shapes to drive the AcceptPage through the right states.
-// The 3 new variants (NOT_YET_VALID / INVALID_SIGNATURE / JWKS_UNAVAILABLE)
-// get their own dedicated tests using mockResolvedValueOnce overrides.
-// ---------------------------------------------------------------------------
-vi.mock('../../invitations/token', async () => {
-  const actual = await vi.importActual<typeof InviteTokenModule>('../../invitations/token');
-  return {
-    ...actual,
-    decodeInviteToken: vi.fn(structuralMockDecode),
-  };
-});
-
-/**
- * Mock decoder — structural-only (does NOT verify signatures or fetch JWKS).
- * Same shape as the earlier sync decoder, made async. The base64url
- * payload segment is decoded + claims spot-checked exactly like the old
- * implementation.
- */
-async function structuralMockDecode(raw: string): Promise<InviteTokenDecodeResult> {
-  if (!raw.startsWith('inv_')) return { kind: 'MALFORMED' };
-  const jwt = raw.slice(4);
-  const parts = jwt.split('.');
-  if (parts.length !== 3 || !parts[1]) return { kind: 'MALFORMED' };
-  let body: Record<string, unknown>;
-  try {
-    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = b64.padEnd(Math.ceil(b64.length / 4) * 4, '=');
-    body = JSON.parse(atob(padded)) as Record<string, unknown>;
-  } catch {
-    return { kind: 'MALFORMED' };
-  }
-  if (body['iss'] !== 'vectros-invite' || body['aud'] !== 'vectros-invite-accept') {
-    return { kind: 'INVALID_ISSUER' };
-  }
-  const email = body['email'];
-  if (typeof email !== 'string' || email.length === 0) return { kind: 'MALFORMED' };
-  const exp = body['exp'];
-  if (typeof exp !== 'number') return { kind: 'MALFORMED' };
-  if (exp * 1000 <= Date.now()) return { kind: 'EXPIRED' };
-  return {
-    kind: 'VALID',
-    claims: {
-      email,
-      orgName: typeof body['orgName'] === 'string' ? body['orgName'] : null,
-      inviterName: typeof body['inviterName'] === 'string' ? body['inviterName'] : null,
-      expiresAt: new Date(exp * 1000),
-      sub: typeof body['sub'] === 'string' && body['sub'].length > 0 ? body['sub'] : null,
-    },
-  };
-}
+// The invite-token decoder is NOT mocked here: these tests drive the page with
+// tokens it reads for real, so a decoder that cannot read a genuine-shaped
+// token fails them.
 
 function mockAdapter(overrides: Partial<FullMockProvider> = {}): FullMockProvider {
   return makeMockAuthProvider({
@@ -208,76 +149,32 @@ describe('AcceptPage — error states', () => {
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
   });
 
-  // ---- New error variants for the JWKS-verified decoder ----
-
   it('shows NOT_YET_VALID error when token nbf is in the future', async () => {
-    const { decodeInviteToken } = await import('../../invitations/token');
-    vi.mocked(decodeInviteToken).mockResolvedValueOnce({ kind: 'NOT_YET_VALID' });
-    renderAccept(mockAdapter(), '?t=irrelevant-because-mocked');
+    const t = makeToken({ nbf: Math.floor(Date.now() / 1000) + 600 });
+    renderAccept(mockAdapter(), `?t=${encodeURIComponent(t)}`);
     await screen.findByRole('heading', { name: 'Invitation problem' });
     expect(screen.getByText(/not yet active/i)).toBeInTheDocument();
-  });
-
-  it('shows INVALID_SIGNATURE error for a tampered token', async () => {
-    const { decodeInviteToken } = await import('../../invitations/token');
-    vi.mocked(decodeInviteToken).mockResolvedValueOnce({ kind: 'INVALID_SIGNATURE' });
-    renderAccept(mockAdapter(), '?t=irrelevant-because-mocked');
-    await screen.findByRole('heading', { name: 'Invitation problem' });
-    expect(screen.getByText(/could not verify this invitation/i)).toBeInTheDocument();
-  });
-
-  it('shows JWKS_UNAVAILABLE error when JWKS endpoint is unreachable', async () => {
-    const { decodeInviteToken } = await import('../../invitations/token');
-    vi.mocked(decodeInviteToken).mockResolvedValueOnce({ kind: 'JWKS_UNAVAILABLE' });
-    renderAccept(mockAdapter(), '?t=irrelevant-because-mocked');
-    await screen.findByRole('heading', { name: 'Invitation problem' });
-    expect(screen.getByText(/try opening the link again/i)).toBeInTheDocument();
-  });
-
-  it('shows the "verifying" loading state while the decoder is in flight', async () => {
-    // Make the decoder hang for this test — assertion fires before the
-    // promise resolves, so we see the PENDING state.
-    const { decodeInviteToken } = await import('../../invitations/token');
-    let resolveDecoder: (v: InviteTokenDecodeResult) => void = () => undefined;
-    vi.mocked(decodeInviteToken).mockReturnValueOnce(
-      new Promise((res) => {
-        resolveDecoder = res;
-      }),
-    );
-    renderAccept(mockAdapter(), '?t=irrelevant');
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Verifying invitation…' }),
-    ).toBeInTheDocument();
-    // Accessibility hardening: the verify state now carries a LABELED LoadingBlock (was
-    // a silent text card) — a screen reader hears the labeled progressbar so
-    // the in-flight verify is announced.
-    const spinner = screen.getByRole('progressbar', { name: 'Verifying invitation…' });
-    expect(spinner).toBeInTheDocument();
-    // Let the test clean up by resolving the decoder.
-    resolveDecoder({ kind: 'MALFORMED' });
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('heading', { name: 'Verifying invitation…' }),
-      ).not.toBeInTheDocument();
-    });
   });
 });
 
 describe('AcceptPage — happy path form', () => {
-  it('renders the signup form for a valid token', async () => {
-    const t = makeToken({
-      email: 'alice@example.com',
-      orgName: 'Acme Inc.',
-      inviterName: 'Bob Smith',
-    });
+  it('renders the signup form for a genuine-shaped token without any network call', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network'));
+    const t = makeToken({ email: 'alice@example.com' });
     renderAccept(mockAdapter(), `?t=${encodeURIComponent(t)}`);
     expect(await screen.findByRole('heading', { level: 1, name: 'Welcome!' })).toBeInTheDocument();
-    expect(screen.getByText('Bob Smith invited you to join Acme Inc.')).toBeInTheDocument();
-    // (Note: the role doesn't add a trailing period — Acme Inc.'s name
-    // already ends with one; double-punctuation reads poorly.)
     expect(screen.getByLabelText(/email address/i)).toHaveValue('alice@example.com');
     expect(screen.getByLabelText(/first name/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/last name/i)).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('never shows free text from the unverified token', async () => {
+    const t = makeToken({ orgName: 'Any Bank', inviterName: 'Any Person' });
+    renderAccept(mockAdapter(), `?t=${encodeURIComponent(t)}`);
+    await screen.findByRole('heading', { level: 1, name: 'Welcome!' });
+    expect(screen.queryByText(/Any (Bank|Person)/)).not.toBeInTheDocument();
   });
 
   it('locks the email field — readonly + disabled', async () => {
@@ -289,7 +186,7 @@ describe('AcceptPage — happy path form', () => {
     expect(emailField).toHaveAttribute('readonly');
   });
 
-  it('falls back to generic subtitle when no display claims', async () => {
+  it('shows the subtitle that explains the form', async () => {
     const t = makeToken();
     renderAccept(mockAdapter(), `?t=${encodeURIComponent(t)}`);
     expect(
@@ -365,6 +262,8 @@ describe('AcceptPage — happy path form', () => {
     await waitFor(() => {
       expect(screen.getByText('confirm page')).toBeInTheDocument();
     });
+    // Kept in memory for the confirm page of this tab.
+    expect(signUpPasswordFor('alice@example.com')).toBe('Aa1!aaaa');
   });
 
   it('navigates to /login on COMPLETE', async () => {

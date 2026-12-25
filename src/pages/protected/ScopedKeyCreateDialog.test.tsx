@@ -1034,6 +1034,13 @@ describe('<ScopedKeyCreateDialog>', () => {
     // Active tenant = test; a second (live) membership exists. The wizard's env
     // radio starts on 'live', so the whole flow must target the LIVE tenant.
     const memberships = [
+      // Another account's live tenant, listed first: the wizard stays in the active account.
+      {
+        ...TEST_MEMBERSHIPS[0]!,
+        tenantId: 'tnt_other_account',
+        tenantKind: 'live' as const,
+        partnerId: 'ptr_other',
+      },
       ...TEST_MEMBERSHIPS,
       {
         ...TEST_MEMBERSHIPS[0]!,
@@ -1084,7 +1091,7 @@ describe('<ScopedKeyCreateDialog>', () => {
       await screen.findByText(/Copy this key now — it won't be shown again/i),
     ).toBeInTheDocument();
     expect(screen.getByText(SAMPLE_CREATED_KEY.rawKey)).toBeInTheDocument();
-    expect(screen.getByText(/the time authorization is cached/i)).toBeInTheDocument();
+    expect(screen.getByText(/that refusal can be cached for up to 5 minutes/i)).toBeInTheDocument();
     // Copy icon button is present + accessible.
     expect(screen.getByRole('button', { name: /^copy$/i })).toBeInTheDocument();
   });
@@ -1105,7 +1112,7 @@ describe('<ScopedKeyCreateDialog>', () => {
     // Cache warning NOT shown on the idempotent path — the user
     // didn't get a new key, so there's nothing to wait for.
     expect(
-      screen.queryByText(/the time authorization is cached/i),
+      screen.queryByText(/that refusal can be cached for up to 5 minutes/i),
     ).not.toBeInTheDocument();
     // No copy button — no rawKey to copy.
     expect(screen.queryByRole('button', { name: /^copy$/i })).not.toBeInTheDocument();

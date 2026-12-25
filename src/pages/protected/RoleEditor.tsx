@@ -36,7 +36,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import {
   Link as RouterLink,
-  useNavigate,
   useParams,
 } from 'react-router';
 import {
@@ -78,6 +77,7 @@ import { accessQueryKeys } from '../../lib/accessQueryKeys';
 import { drainPages, AUTH_PAGE_SIZE } from '../../lib/drainPages';
 import { useNamespaceRegistry } from '../../lib/namespaceRegistry';
 import { useBeforeNavigate } from '../../lib/useBeforeNavigate';
+import { useNavigateWhileMounted } from '../../lib/useNavigateWhileMounted';
 
 // ---------------------------------------------------------------------------
 // Constants — a roleId uses the same format as a context id (one rule for both).
@@ -91,7 +91,7 @@ const ROLE_ID_PATTERN = /^[a-z][a-z0-9-]{2,30}$/;
 
 export function RoleEditor(): React.JSX.Element {
   const intl = useIntl();
-  const navigate = useNavigate();
+  const navigate = useNavigateWhileMounted();
   const queryClient = useQueryClient();
   const tenant = useActiveTenantId();
   const { ctxId = '', tplId = '' } = useParams<{ ctxId: string; tplId: string }>();
@@ -115,7 +115,7 @@ export function RoleEditor(): React.JSX.Element {
 
   // Edit mode: fetch the role.
   const roleQuery = useQuery({
-    queryKey: accessQueryKeys.role(ctxId, tplId),
+    queryKey: accessQueryKeys.role(tenant, ctxId, tplId),
     queryFn: () =>
       vectrosApiClient(tenant, ctxId).auth.getRole({
         contextId: ctxId,
@@ -131,7 +131,7 @@ export function RoleEditor(): React.JSX.Element {
   // role can restrict its own assignable_roles against sibling roles that
   // already exist in this context just as validly as an edited one can.
   const rolesQuery = useQuery({
-    queryKey: accessQueryKeys.roles(ctxId),
+    queryKey: accessQueryKeys.roles(tenant, ctxId),
     queryFn: () =>
       drainPages<RoleResponse>((startFrom) =>
         vectrosApiClient(tenant, ctxId).auth.listRoles(
@@ -179,7 +179,7 @@ export function RoleEditor(): React.JSX.Element {
   // the delete-refs guard). Same queryKey as ContextDetailPage's Profiles
   // tab so navigating between them reuses cached data.
   const profilesQuery = useQuery({
-    queryKey: accessQueryKeys.profiles(ctxId),
+    queryKey: accessQueryKeys.profiles(tenant, ctxId),
     queryFn: () =>
       drainPages<AccessProfileResponse>((startFrom) =>
         vectrosApiClient(tenant, ctxId).auth.listAccessProfiles(
@@ -288,7 +288,7 @@ export function RoleEditor(): React.JSX.Element {
       });
     },
     onSuccess: (data) => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.roles(ctxId) });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.roles(tenant, ctxId) });
       if (isCreate && data?.roleId) {
         // Reset baseline BEFORE navigating so the dirty-guard doesn't fire
         // on the create→edit transition.
@@ -299,7 +299,7 @@ export function RoleEditor(): React.JSX.Element {
         // "clean" again — successive small edits don't re-prompt.
         if (data) setBaseline(data);
         void queryClient.invalidateQueries({
-          queryKey: accessQueryKeys.role(ctxId, tplId),
+          queryKey: accessQueryKeys.role(tenant, ctxId, tplId),
         });
       }
     },
@@ -586,7 +586,7 @@ function CloneRoleDialog({
   ctxId: string;
 }): React.JSX.Element {
   const intl = useIntl();
-  const navigate = useNavigate();
+  const navigate = useNavigateWhileMounted();
   const queryClient = useQueryClient();
   const tenant = useActiveTenantId();
 
@@ -641,7 +641,7 @@ function CloneRoleDialog({
       });
     },
     onSuccess: (data) => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.roles(ctxId) });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.roles(tenant, ctxId) });
       onClose();
       if (data?.roleId) {
         navigate(`/access/contexts/${ctxId}/roles/${data.roleId}`);
@@ -735,7 +735,7 @@ function DeleteRoleDialog({
   referencingCount: number;
   profilesLoaded: boolean;
 }): React.JSX.Element {
-  const navigate = useNavigate();
+  const navigate = useNavigateWhileMounted();
   const queryClient = useQueryClient();
   const tenant = useActiveTenantId();
   const titleId = useId();
@@ -747,7 +747,7 @@ function DeleteRoleDialog({
         roleId,
       }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.roles(ctxId) });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.roles(tenant, ctxId) });
       onClose();
       navigate(`/access/contexts/${ctxId}?tab=roles`);
     },

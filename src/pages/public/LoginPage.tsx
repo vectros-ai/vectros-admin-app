@@ -33,6 +33,7 @@ import type { IntlShape } from 'react-intl';
 import { useAuth, authErrorToMessage } from '../../auth';
 import type { MfaMethod, SignInResult, TotpSetupDetails } from '../../auth';
 import { AuthCard } from '@vectros-ai/react';
+import { forgetSignUpPassword } from '../../auth/signUpPassword';
 import { PasswordField } from '@vectros-ai/react';
 import { SubmitButton } from '@vectros-ai/react';
 import { TotpEnrollmentWizard } from '@vectros-ai/react';
@@ -79,6 +80,7 @@ export function LoginPage(): React.JSX.Element {
   const dispatchResult = (result: SignInResult): void => {
     switch (result.kind) {
       case 'COMPLETE':
+        forgetSignUpPassword();
         navigate(fromPath, { replace: true });
         return;
       case 'MFA_REQUIRED':

@@ -16,6 +16,7 @@ import { AuthError } from '../../auth';
 import type { AuthUser, SignInResult, SignUpResult } from '../../auth';
 import { makeMockAuthProvider } from '../../test/mockAuthProvider';
 import type { FullMockProvider } from '../../test/mockAuthProvider';
+import { rememberSignUpPassword, signUpPasswordFor } from '../../auth/signUpPassword';
 import { LoginPage } from './LoginPage';
 import { TestIntlProvider } from '../../test/intl';
 
@@ -102,6 +103,17 @@ describe('LoginPage credentials stage', () => {
     await user.type(screen.getByLabelText(/email address/i), 'a@b.com');
     await user.type(screen.getByLabelText(/^password/i), 'pw');
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  });
+
+  it('forgets the password kept from a sign-up once signed in', async () => {
+    rememberSignUpPassword('someone@example.com', 'Kept-1!');
+    const user = userEvent.setup();
+    renderLogin(mockAdapter());
+    await user.type(await screen.findByLabelText(/email/i), 'alice@example.com');
+    await user.type(screen.getByLabelText(/^Password/), 'Right-1!');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByText('home page');
+    expect(signUpPasswordFor('someone@example.com')).toBeNull();
   });
 
   it('calls signIn with trimmed email and navigates to / on COMPLETE', async () => {

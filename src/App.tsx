@@ -32,6 +32,7 @@ import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import { AppLayout, RequireAuth, RequireScope } from '@vectros-ai/react';
 import type { NavItemSpec } from '@vectros-ai/react';
 import { BRAND } from './brand';
+import { PerTenant } from './components/PerTenant';
 import { TenantSwitcher } from './components/TenantSwitcher';
 import { AccountPage } from './pages/protected/AccountPage';
 import { ContextDetailPage } from './pages/protected/ContextDetailPage';
@@ -152,74 +153,77 @@ export default function App(): React.JSX.Element {
             page whose API calls would 403. The backend remains authoritative. */}
         <Route index element={<WelcomePage />} />
         <Route path="/account" element={<AccountPage />} />
-        <Route
-          path="/members"
-          element={<RequireScope action={ADMIN_ACTIONS.members}><MembersPage /></RequireScope>}
-        />
-        <Route
-          path="/members/:id"
-          element={<RequireScope action={ADMIN_ACTIONS.members}><MemberDetailPage /></RequireScope>}
-        />
-        <Route
-          path="/keys"
-          element={<RequireScope action={ADMIN_ACTIONS.keys}><KeysPage /></RequireScope>}
-        />
-        <Route
-          path="/logs"
-          element={<RequireScope action={ADMIN_ACTIONS.logs}><LogsPage /></RequireScope>}
-        />
-        <Route
-          path="/trigger-failures"
-          element={<RequireScope action={ADMIN_ACTIONS.triggerFailures}><TriggerFailuresPage /></RequireScope>}
-        />
-        <Route
-          path="/disclosures"
-          element={<RequireScope action={ADMIN_ACTIONS.accessLog}><AccessLogPage /></RequireScope>}
-        />
-        <Route
-          path="/usage"
-          element={<RequireScope action={ADMIN_ACTIONS.usage}><UsagePage /></RequireScope>}
-        />
-        {/* App Contexts + their Roles + Profiles. The /access root redirects to
-            /access/contexts — the contexts list, which is always the landing
-            surface (clicking a row opens its detail).
-            The contexts LIST route gates on ADMIN_ACTIONS.contexts
-            (`app-contexts:r`) alone; the nested role/profile ITEM editors gate
-            on ADMIN_ACTIONS.profiles (`profiles:r`) instead — different
-            backend resource, see that constant's comment.
-            The context DETAIL route requires BOTH: ContextDetailPage's own
-            list-roles/list-profiles calls need `profiles:r` in addition to
-            the `app-contexts:r` its header needs, so a session holding only
-            one of the two is redirected here rather than reaching a page
-            whose tabs silently 403. RequireScope only checks ONE
-            action, so the two gates nest instead of extending the component. */}
-        <Route path="/access" element={<Navigate to="/access/contexts" replace />} />
-        <Route
-          path="/access/contexts"
-          element={<RequireScope action={ADMIN_ACTIONS.contexts}><ContextsPage /></RequireScope>}
-        />
-        <Route
-          path="/access/contexts/:ctxId"
-          element={
-            <RequireScope action={ADMIN_ACTIONS.contexts}>
-              <RequireScope action={ADMIN_ACTIONS.profiles}>
-                <ContextDetailPage />
+        {/* Everything below shows one tenant's data, so it starts again on a switch. */}
+        <Route element={<PerTenant />}>
+          <Route
+            path="/members"
+            element={<RequireScope action={ADMIN_ACTIONS.members}><MembersPage /></RequireScope>}
+          />
+          <Route
+            path="/members/:id"
+            element={<RequireScope action={ADMIN_ACTIONS.members}><MemberDetailPage /></RequireScope>}
+          />
+          <Route
+            path="/keys"
+            element={<RequireScope action={ADMIN_ACTIONS.keys}><KeysPage /></RequireScope>}
+          />
+          <Route
+            path="/logs"
+            element={<RequireScope action={ADMIN_ACTIONS.logs}><LogsPage /></RequireScope>}
+          />
+          <Route
+            path="/trigger-failures"
+            element={<RequireScope action={ADMIN_ACTIONS.triggerFailures}><TriggerFailuresPage /></RequireScope>}
+          />
+          <Route
+            path="/disclosures"
+            element={<RequireScope action={ADMIN_ACTIONS.accessLog}><AccessLogPage /></RequireScope>}
+          />
+          <Route
+            path="/usage"
+            element={<RequireScope action={ADMIN_ACTIONS.usage}><UsagePage /></RequireScope>}
+          />
+          {/* App Contexts + their Roles + Profiles. The /access root redirects to
+              /access/contexts — the contexts list, which is always the landing
+              surface (clicking a row opens its detail).
+              The contexts LIST route gates on ADMIN_ACTIONS.contexts
+              (`app-contexts:r`) alone; the nested role/profile ITEM editors gate
+              on ADMIN_ACTIONS.profiles (`profiles:r`) instead — different
+              backend resource, see that constant's comment.
+              The context DETAIL route requires BOTH: ContextDetailPage's own
+              list-roles/list-profiles calls need `profiles:r` in addition to
+              the `app-contexts:r` its header needs, so a session holding only
+              one of the two is redirected here rather than reaching a page
+              whose tabs silently 403. RequireScope only checks ONE
+              action, so the two gates nest instead of extending the component. */}
+          <Route path="/access" element={<Navigate to="/access/contexts" replace />} />
+          <Route
+            path="/access/contexts"
+            element={<RequireScope action={ADMIN_ACTIONS.contexts}><ContextsPage /></RequireScope>}
+          />
+          <Route
+            path="/access/contexts/:ctxId"
+            element={
+              <RequireScope action={ADMIN_ACTIONS.contexts}>
+                <RequireScope action={ADMIN_ACTIONS.profiles}>
+                  <ContextDetailPage />
+                </RequireScope>
               </RequireScope>
-            </RequireScope>
-          }
-        />
-        <Route
-          path="/access/contexts/:ctxId/roles/:tplId"
-          element={<RequireScope action={ADMIN_ACTIONS.profiles}><RoleEditor /></RequireScope>}
-        />
-        <Route
-          path="/access/contexts/:ctxId/profiles/:principalId"
-          element={<RequireScope action={ADMIN_ACTIONS.profiles}><ProfileEditor /></RequireScope>}
-        />
-        <Route
-          path="/access/issuers"
-          element={<RequireScope action={ADMIN_ACTIONS.issuers}><IssuersPage /></RequireScope>}
-        />
+            }
+          />
+          <Route
+            path="/access/contexts/:ctxId/roles/:tplId"
+            element={<RequireScope action={ADMIN_ACTIONS.profiles}><RoleEditor /></RequireScope>}
+          />
+          <Route
+            path="/access/contexts/:ctxId/profiles/:principalId"
+            element={<RequireScope action={ADMIN_ACTIONS.profiles}><ProfileEditor /></RequireScope>}
+          />
+          <Route
+            path="/access/issuers"
+            element={<RequireScope action={ADMIN_ACTIONS.issuers}><IssuersPage /></RequireScope>}
+          />
+        </Route>
       </Route>
 
       {/* Unknown route → dedicated 404. Chrome-less; its

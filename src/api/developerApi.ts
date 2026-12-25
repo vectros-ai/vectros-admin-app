@@ -33,8 +33,9 @@
 // ---------------------------------------------------------------------------
 
 import { useCallback } from 'react';
+import { decodeJwt } from 'jose';
 
-import { useAuth, useCurrentTenant } from '../auth';
+import { assertSessionAccount, useAuth, useCurrentTenant } from '../auth';
 import { API_CONFIG } from '../config';
 import type { AccessProfileResponse, AdminLogsResponse, ScopedKeyResponse } from './vectrosApi';
 
@@ -562,6 +563,16 @@ export function createDeveloperApi(deps: {
   };
 }
 
+/** The tenant an ID token acts in, or null when it names none. */
+function sessionTenantOf(idToken: string): string | null {
+  try {
+    const tenant = decodeJwt(idToken)['active_tenant'];
+    return typeof tenant === 'string' ? tenant : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * React hook returning a {@link DeveloperApi} bound to the active tenant. Reads
  * the id token from the auth provider and the tenant's live/test kind from the
@@ -572,8 +583,8 @@ export function createDeveloperApi(deps: {
  * defaulting the tenant kind could target the wrong tenant.
  */
 export function useDeveloperApi(tenantOverride?: TenantKind): DeveloperApi {
-  const { getIdToken } = useAuth();
-  const { activeMembership } = useCurrentTenant();
+  const { getIdToken: readIdToken } = useAuth();
+  const { activeMembership, memberships } = useCurrentTenant();
 
   if (!activeMembership) {
     throw new Error(
@@ -587,6 +598,15 @@ export function useDeveloperApi(tenantOverride?: TenantKind): DeveloperApi {
   // whole flow stays in one tenant.
   const tenant: TenantKind =
     tenantOverride ?? (activeMembership.tenantKind === 'test' ? 'test' : 'live');
+
+  // The routes act in the ID token's account. After a switch in another tab that
+  // can be another one than this page shows; such a request is not sent.
+  const { tenantId } = activeMembership;
+  const getIdToken = useCallback(async () => {
+    const idToken = await readIdToken();
+    if (idToken) assertSessionAccount(sessionTenantOf(idToken), tenantId, memberships);
+    return idToken;
+  }, [readIdToken, tenantId, memberships]);
 
   // Stable across renders for the same tenant kind so dependent queryFns don't
   // re-create their identity on every render.

@@ -15,14 +15,14 @@ Fork it. Re-brand it in one file. Point it at your own Cognito pool. Ship.
 | Member management | Invite, re-invite, and remove team members; per-member access-profile visibility with batch loading that distinguishes "no profile" from a lookup failure. |
 | Scoped API keys | List and revoke, plus a guided five-step create wizard (basics → bind to user → app context → review → confirmation). |
 | App contexts, roles & access profiles | Create/edit/delete data contexts; per-context role and access-profile editors with role cloning and reference-aware deletes. The permission matrix includes stored agents (create, read, update, delete) and agent runs (create, read), in the role, access-profile and scoped-key editors alike. |
-| Named platform capabilities (`granted_capabilities`) | Role, access-profile, and scoped-key editors can grant `member-lifecycle` and `delegate-mint` alongside the ordinary `allowed_actions`/`data_scope` clause — two of the platform's nine grantable capabilities, the only ones these editors offer (a capability grant can only name what the granting session's own credential already holds; `forensic-read` and `context-directory-read` are tenant-wide and served by dedicated server-side endpoints instead, never by a browser session; `delegate-principal-stamp`, added alongside `member-lifecycle`'s own context-level partition, `trigger-control-plane-grant`, which gates trigger-rule authoring this app doesn't offer, `public-publish`, which gates making a record type public, `script-egress-declare` (required to declare, in a pushed script version's `optInOperations`, the operation this capability is mapped to; it grants nothing else), and `write-policy-declare`, which gates widening a record type's `writePolicy`, aren't wired into these editors either). The key-creation wizard surfaces the `delegate-mint` requirement up front when binding a key to someone other than yourself, not just as a late 403. |
+| Named platform capabilities (`granted_capabilities`) | Role, access-profile, and scoped-key editors can grant `member-lifecycle` and `delegate-mint` alongside the ordinary `allowed_actions`/`data_scope` clause — two of the platform's ten grantable capabilities, the only ones these editors offer (a capability grant can only name what the granting session's own credential already holds; `forensic-read` and `context-directory-read` are tenant-wide and served by dedicated server-side endpoints instead, never by a browser session; `delegate-principal-stamp`, added alongside `member-lifecycle`'s own context-level partition, `trigger-control-plane-grant`, which gates trigger-rule authoring this app doesn't offer, `public-publish`, which gates making a record type public, `script-egress-declare` (required to declare, in a pushed script version's `optInOperations`, the operation this capability is mapped to; it grants nothing else), `write-policy-declare`, which gates widening a record type's `writePolicy`, and `mcp-connect`, which lets a user connect an AI agent through the hosted MCP connector, aren't wired into these editors either). The key-creation wizard surfaces the `delegate-mint` requirement up front when binding a key to someone other than yourself, not just as a late 403. |
 | Activity logs | API call history with time-range presets and resource/method/key filters (explicit-fetch gated — the backing log query is metered). |
 | Accounting of disclosures | Look up who read a subject's protected data, when, with which action, and whether a sensitive value was revealed (metadata only). Reads that disclosed content into a call routed to your own model provider also show where it was delivered, and a read made by an agent run on a key's behalf names the agent and the run. Needs read-access logging switched on for the context or record type. |
 | Trigger failures | Automations that ran and failed across your app contexts. A failure disappears once a later retry of the same firing succeeds. |
-| Trusted issuers | Review the identity providers registered for sign-in and adjust their non-cryptographic settings. Registering an issuer is done through the CLI or SDK. |
+| Trusted issuers | Review the identity providers registered for sign-in and adjust their non-cryptographic settings, or complete verification of one that is still awaiting it. Registering an issuer is done through the CLI or SDK. |
 | Usage & credits | The account usage report: credits against your plan, a per-category breakdown, read metering with read units, address geocoding lookups, and live/test + per-context decompositions. |
 | Cognito authentication + MFA | Amplify v6 against the Vectros developer user pool; TOTP enrollment and management on the Account page. Single Cognito identity per email across both the Dev Portal and this Admin App. |
-| Sub-user invitation acceptance | `/accept?t=<token>` verifies the invite token client-side against the API's JWKS endpoint (display is never trusted unverified), then runs Cognito self-signup with the `custom:invite_token` attribute. A PostConfirmation hook activates the membership server-side. |
+| Sub-user invitation acceptance | `/accept?t=<token>` reads the invite token to pre-fill the form, then runs Cognito self-signup with the `custom:invite_token` attribute. The platform verifies the token's signature at signup, and again when a PostConfirmation hook activates the membership. |
 | Live/Test environment switcher | Every list and mutation keys on the active tenant; switching re-mints the API bearer. |
 | Scope-gated navigation | Nav items and routes share one action map (`users:r`, `billing:r`, …) read from the session token's scope, so links and route guards can never drift. |
 | Theming + branding | Single-file re-skin via [`src/brand.ts`](src/brand.ts). |
@@ -99,7 +99,7 @@ deliberately concentrated:
 2. **[`src/i18n/messages.en.json`](src/i18n/messages.en.json)** (+ the
    per-flow catalogs in [`src/i18n/hardening/`](src/i18n/hardening/)) — all
    user-facing copy. Re-word here, not in JSX.
-3. **[`public/favicon.svg`](public/favicon.svg)** — drop in your icon.
+3. **[`public/favicon.svg`](public/favicon.svg) and [`public/logo.svg`](public/logo.svg)** — drop in your icon and sidebar logo.
 4. **[`.env.example`](.env.example)** + your `.env.local` — point at your
    own Cognito pool.
 5. **Hosting** — deploy `dist/` to your own static hosting (the reference
@@ -116,7 +116,7 @@ The posture below summarizes how the app handles tokens, scope, and CSP.
 | Concern | Posture |
 |---|---|
 | **Cognito tokens at rest** | Stored by Amplify in browser `localStorage` (default). Mitigated by a strict CSP that blocks third-party scripts and inline scripts. Re-evaluate if your threat model includes browser-extension compromise — Amplify v6 supports `cookieStorage` as an alternative. |
-| **Invite token verification** | The accept page verifies the invite token client-side against the API's JWKS endpoint (`GET /v1/auth/jwks`) before displaying the inviter org + invitee email — a JWKS outage shows an error, never unverified content. Cryptographic verification ALSO happens server-side in the platform's PostConfirmation Lambda via KMS; the client-side check is defense-in-depth for the display. |
+| **Invite token verification** | The platform verifies the invite token's signature server-side via KMS, at signup and again in the PostConfirmation Lambda that activates the membership. The accept page only reads the token, without verifying it and without a network call, to pre-fill the invitee's email and to say when the link has expired. It shows no other text from the token, because anyone can write one. |
 | **Email field on accept page** | Pre-filled from the token's `email` claim and **locked** (read-only). This prevents a spectator who got the link from signing up under a different email. |
 | **CSP** | Set at the CloudFront edge (not in `<meta>` tags). Strict — no inline scripts, no third-party origins beyond Cognito + the Vectros API host. |
 | **HSTS** | Preload-ready (`max-age=63072000; includeSubDomains; preload`) on the production distribution. |
@@ -128,14 +128,15 @@ The posture below summarizes how the app handles tokens, scope, and CSP.
 ```
 admin-app/
 ├── public/              # Static assets served at /
-│   └── favicon.svg
+│   ├── favicon.svg
+│   └── logo.svg
 ├── src/
 │   ├── api/             # SDK client wiring (vectrosApi) + the Cognito-gated
 │   │   │                # developer API for context enumeration (developerApi)
 │   ├── auth/            # Thin re-export of @vectros-ai/react (single auth import surface)
 │   ├── components/      # ScopeEditor, TenantSwitcher, MemberProfileChipList, …
 │   ├── i18n/            # IntlProvider wrapper + the English catalogs
-│   ├── invitations/     # Invite-token JWKS verification + decode
+│   ├── invitations/     # Invite-token reading (for display)
 │   ├── lib/             # queryClient, drainPages, scope helpers
 │   ├── pages/
 │   │   ├── protected/   # Welcome, Members, Keys, Logs, Accounting of disclosures,

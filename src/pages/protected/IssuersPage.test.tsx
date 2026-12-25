@@ -27,6 +27,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TestIntlProvider } from '../../test/intl';
+import { TestTenantProvider } from '../../test/TestTenantProvider';
 import { pageOf } from '../../test/pageOf';
 import { useDeveloperApi } from '../../api/developerApi';
 import type * as DeveloperApi from '../../api/developerApi';
@@ -74,7 +75,9 @@ function renderPage(overrides: MockOverrides = {}) {
   const utils = render(
     <TestIntlProvider>
       <QueryClientProvider client={queryClient}>
-        <IssuersPage />
+        <TestTenantProvider>
+          <IssuersPage />
+        </TestTenantProvider>
       </QueryClientProvider>
     </TestIntlProvider>,
   );

@@ -50,8 +50,7 @@ export const COGNITO_CONFIG: CognitoConfig = {
  *   - `vectrosApiBase` — the Vectros API the minted st_* unlocks. All
  *     /v1/* admin-app traffic (Members, Keys, Logs) routes through here.
  *
- * For staging both URLs typically resolve to the same host (api.staging.
- * vectros.ai); they are split into two env vars so a fork or a
+ * Both URLs typically resolve to the same host (api.vectros.ai); they are split into two env vars so a fork or a
  * future split-domain deployment can point them at different origins.
  */
 export interface ApiConfig {

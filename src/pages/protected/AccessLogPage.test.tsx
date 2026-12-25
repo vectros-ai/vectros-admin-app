@@ -401,6 +401,14 @@ describe('AccessLogPage', () => {
     expect(payload.action).toBe('export');
   });
 
+  it('does not offer the aggregate action: those entries name no subject, so a subject query never returns one', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByLabelText(/^action$/i));
+    expect(await screen.findByRole('option', { name: /^export$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /aggregate/i })).not.toBeInTheDocument();
+  });
+
   it('converts the from/to window to ISO-8601 UTC', async () => {
     const user = userEvent.setup();
     const { client } = renderPage();

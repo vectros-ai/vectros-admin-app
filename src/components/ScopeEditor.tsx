@@ -20,9 +20,9 @@
 // qualifiers such as `scripts:x:<name>`) and round-trips any entry the matrix
 // can't represent, so loading never drops data.
 //
-// v1 scope: `data_scope` (row-level ownership filters) stays `{}` — narrowing a
-// clause to specific `scope:<ns>` rows is a later iteration. Apps needing
-// it today can call the AccessProfile endpoint directly.
+// `data_scope` (row-level ownership filters) starts as `{}`; each clause has its
+// own section to narrow it to specific `scope:<ns>` rows, and any other key a
+// loaded clause carries (such as `userId`) is saved back unchanged.
 //
 // Validation helpers are exported separately (no React dep) so callers in
 // non-React contexts — mutation builders, tests — can validate the same shape.
@@ -82,10 +82,10 @@ export interface ScopeClause {
   readonly allowed_actions: readonly string[];
 
   /**
-   * Row-level data filters (`scope:<ns>` allow-lists). The editor's v1 fixes
-   * this to `{}` (no UI); the AccessProfile create endpoint accepts richer
-   * shapes. Typed as `Record<string, unknown>` to leave room for the v2
-   * key/value picker without a breaking shape change.
+   * Row-level data filters (`scope:<ns>` allow-lists), authored through the
+   * data-scope section below; other keys such as `userId` are kept as loaded.
+   * Typed as `Record<string, unknown>` so a shape the section cannot represent
+   * still loads.
    */
   readonly data_scope: Record<string, unknown>;
 
@@ -338,7 +338,7 @@ export const CRUD_OPS = [
 
 /**
  * The `granted_capabilities` names THIS EDITOR offers to author — a subset of
- * the platform's full five-name closed list (see `ScopeClause.granted_capabilities`),
+ * the platform's full ten-name closed list (see `ScopeClause.granted_capabilities`),
  * deliberately narrowed to the ones admin-app's own browser bearer can ever
  * back.
  *
@@ -486,7 +486,7 @@ export function emptyClause(): ScopeClause {
   // refused at save until they explicitly pick at least one role in
   // AssignableRolesSection — no default this function could invent would be
   // correct, since the right list is the caller's own and this function isn't
-  // told what that is (see the field's own javadoc for why the UI can't fill it
+  // told what that is (see the field's own doc comment for why the UI can't fill it
   // in automatically either).
   return { allowed_actions: [], data_scope: {}, granted_capabilities: [] };
 }
@@ -515,13 +515,13 @@ export function toWireScopeClauses(
     | undefined,
 ): {
   allowed_actions: string[];
-  data_scope: Record<string, Record<string, unknown>>;
+  data_scope: Record<string, (string | null)[]>;
   granted_capabilities: string[];
   assignable_roles?: string[];
 }[] {
   return (clauses ?? []).map((c) => ({
     allowed_actions: [...(c.allowed_actions ?? [])],
-    data_scope: (c.data_scope ?? {}) as Record<string, Record<string, unknown>>,
+    data_scope: (c.data_scope ?? {}) as Record<string, (string | null)[]>,
     granted_capabilities: [...(c.granted_capabilities ?? [])],
     // Absent stays absent — see ScopeClause.assignable_roles. Emitting `[]`
     // here would turn every unrestricted clause into a 400 at save, and `[]` is

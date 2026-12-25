@@ -59,6 +59,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useActiveTenantId, useCurrentTenant } from '../../auth';
 import { useDeveloperApi } from '../../api/developerApi';
+import { accessQueryKeys } from '../../lib/accessQueryKeys';
 import type { ScopedKeyResponse } from '../../api/vectrosApi';
 
 export function KeysPage(): React.JSX.Element {
@@ -70,12 +71,12 @@ export function KeysPage(): React.JSX.Element {
 
   // Server-state — every scoped key in the account, across both environments and
   // ALL app contexts. The list comes from the account-wide Developer API (a
-  // context-pinned bearer only ever sees its own context's keys). The queryKey is
-  // intentionally NOT tenant-namespaced — the same account-wide list backs both
-  // environments, so switching the TenantSwitcher re-derives the visible rows
-  // (below) without refetching a new bucket.
+  // context-pinned bearer only ever sees its own context's keys). The queryKey
+  // names the ACCOUNT and intentionally not the tenant — the same account-wide
+  // list backs both environments, so switching the TenantSwitcher re-derives the
+  // visible rows (below) without refetching a new bucket.
   const keysQuery = useQuery({
-    queryKey: ['scopedKeys'],
+    queryKey: accessQueryKeys.scopedKeys(activeMembership?.partnerId ?? ''),
     queryFn: () => devApi.listScopedKeys(),
   });
   const keys = keysQuery.data ?? null;

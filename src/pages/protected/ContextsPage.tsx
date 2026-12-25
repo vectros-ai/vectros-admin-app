@@ -123,7 +123,7 @@ export function ContextsPage(): React.JSX.Element {
   // Top-level list query — the owner-gated developer API, the only surface that
   // can enumerate every context in the tenant (see the module header).
   const contextsQuery = useQuery({
-    queryKey: accessQueryKeys.appContexts(),
+    queryKey: accessQueryKeys.appContexts(tenant),
     queryFn: () =>
       drainPages<AppContextSummary>((startFrom) =>
         devApi.listAppContexts(startFrom, AUTH_PAGE_SIZE),
@@ -150,7 +150,7 @@ export function ContextsPage(): React.JSX.Element {
       if (!id || id === RESERVED_VECTROS_ADMIN_CONTEXT_ID) return [];
       return [
         {
-          queryKey: accessQueryKeys.roles(id),
+          queryKey: accessQueryKeys.roles(tenant, id),
           queryFn: () =>
             drainPages<RoleResponse>((startFrom) =>
               vectrosApiClient(tenant, id).auth.listRoles(
@@ -161,7 +161,7 @@ export function ContextsPage(): React.JSX.Element {
             ),
         },
         {
-          queryKey: accessQueryKeys.profiles(id),
+          queryKey: accessQueryKeys.profiles(tenant, id),
           queryFn: () =>
             drainPages<AccessProfileResponse>((startFrom) =>
               vectrosApiClient(tenant, id).auth.listAccessProfiles(
@@ -209,7 +209,7 @@ export function ContextsPage(): React.JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<AppContextSummary | null>(null);
 
   const handleRefresh = (): void => {
-    void queryClient.invalidateQueries({ queryKey: accessQueryKeys.appContexts() });
+    void queryClient.invalidateQueries({ queryKey: accessQueryKeys.appContexts(tenant) });
   };
 
   // ---- render ---------------------------------------------------------
@@ -583,7 +583,7 @@ function ContextEditorDialog({
       });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.appContexts() });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.appContexts(tenant) });
       onClose();
     },
   });
@@ -699,6 +699,7 @@ function ContextDeleteDialog({
   const intl = useIntl();
   const queryClient = useQueryClient();
   const devApi = useDeveloperApi();
+  const tenant = useActiveTenantId();
   const titleElementId = useId();
   const confirmHelperId = useId();
 
@@ -714,7 +715,7 @@ function ContextDeleteDialog({
     onSuccess: () => {
       // The list refetch shows the context in its transitional "Deleting…"
       // state until the asynchronous cascade finishes draining it.
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.appContexts() });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.appContexts(tenant) });
       onClose();
     },
   });

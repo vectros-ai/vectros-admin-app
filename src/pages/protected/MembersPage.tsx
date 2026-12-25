@@ -427,6 +427,8 @@ export function MembersPage(): React.JSX.Element {
   // next step) beneath the generic title, rather than asserting "last
   // owner" for every 409 — same pattern as ProfileEditor/RoleEditor.
   const revokeErrorDetail = extractErrorMessage(deleteMutation.error);
+  // The same for a resend: a request limit, for one, asks for a wait and not for another click.
+  const resendErrorDetail = extractErrorMessage(resendMutation.error);
 
   return (
     <Stack spacing={3}>
@@ -481,6 +483,11 @@ export function MembersPage(): React.JSX.Element {
       {resendMutation.isError && (
         <ApiErrorAlert error={resendMutation.error}>
           <FormattedMessage id="members.resendErrorBody" />
+          {resendErrorDetail && (
+            <Typography variant="caption" component="p" sx={{ mt: 0.5, opacity: 0.85 }}>
+              {resendErrorDetail}
+            </Typography>
+          )}
         </ApiErrorAlert>
       )}
 

@@ -11,8 +11,12 @@
 //
 // Convention (matches `KeysPage`'s `['scopedKeys']` flat-array shape):
 //   - Top-level entity name first, then path discriminators.
-//   - Specific keys narrow the broader ones — invalidating `appContexts()`
-//     also invalidates the per-id detail.
+//   - The tenant comes right after the entity name (`scopedKeys` aside). A context,
+//     role or profile id can exist in both the live and the test tenant (every
+//     tenant has a `default` context), so a key without it would show one
+//     tenant's data in the other, and a save would write it there.
+//   - Specific keys narrow the broader ones — invalidating
+//     `appContexts(tenant)` also invalidates the per-id detail.
 //
 // References:
 //   - src/lib/queryClient.ts (the shared client config)
@@ -25,7 +29,7 @@
  * Example:
  *
  *     useQuery({
- *       queryKey: accessQueryKeys.profiles(ctxId),
+ *       queryKey: accessQueryKeys.profiles(tenant, ctxId),
  *       // Auth lists are cursor-paginated — drain to completeness (see drainPages).
  *       queryFn: () =>
  *         drainPages<AccessProfileResponse>((startFrom) =>
@@ -37,50 +41,57 @@
  *         ),
  *     });
  *
- *     queryClient.invalidateQueries({ queryKey: accessQueryKeys.profiles(ctxId) });
+ *     queryClient.invalidateQueries({ queryKey: accessQueryKeys.profiles(tenant, ctxId) });
  */
 export const accessQueryKeys = {
-  /** All app contexts for the active tenant. */
-  appContexts: (): readonly ['appContexts'] => ['appContexts'] as const,
+  /** All app contexts in a tenant. */
+  appContexts: (tenantId: string): readonly ['appContexts', string] =>
+    ['appContexts', tenantId] as const,
 
-  /** One specific app context (read endpoint). Narrows `appContexts()`. */
-  appContext: (contextId: string): readonly ['appContexts', string] =>
-    ['appContexts', contextId] as const,
+  /** One specific app context (read endpoint). Narrows `appContexts(tenantId)`. */
+  appContext: (tenantId: string, contextId: string): readonly ['appContexts', string, string] =>
+    ['appContexts', tenantId, contextId] as const,
 
   /** All roles in a context. */
-  roles: (
-    contextId: string,
-  ): readonly ['roles', string] =>
-    ['roles', contextId] as const,
+  roles: (tenantId: string, contextId: string): readonly ['roles', string, string] =>
+    ['roles', tenantId, contextId] as const,
 
-  /** One specific role. Narrows `roles(ctxId)`. */
+  /** One specific role. Narrows `roles(tenantId, ctxId)`. */
   role: (
+    tenantId: string,
     contextId: string,
     roleId: string,
-  ): readonly ['roles', string, string] =>
-    ['roles', contextId, roleId] as const,
+  ): readonly ['roles', string, string, string] =>
+    ['roles', tenantId, contextId, roleId] as const,
 
   /** All access profiles in a context. */
-  profiles: (contextId: string): readonly ['accessProfiles', string] =>
-    ['accessProfiles', contextId] as const,
+  profiles: (tenantId: string, contextId: string): readonly ['accessProfiles', string, string] =>
+    ['accessProfiles', tenantId, contextId] as const,
 
-  /** One specific access profile. Narrows `profiles(ctxId)`. */
+  /** One specific access profile. Narrows `profiles(tenantId, ctxId)`. */
   profile: (
+    tenantId: string,
     contextId: string,
     principalId: string,
-  ): readonly ['accessProfiles', string, string] =>
-    ['accessProfiles', contextId, principalId] as const,
+  ): readonly ['accessProfiles', string, string, string] =>
+    ['accessProfiles', tenantId, contextId, principalId] as const,
 
-  /** All registered trusted issuers for the active tenant (0.42.0). */
-  issuers: (): readonly ['issuers'] => ['issuers'] as const,
+  /**
+   * Every scoped key of an ACCOUNT, across its live and test tenants. The one
+   * key here without a tenant: one list serves both, and KeysPage filters it.
+   */
+  scopedKeys: (partnerId: string): readonly ['scopedKeys', string] =>
+    ['scopedKeys', partnerId] as const,
+
+  /** All registered trusted issuers in a tenant (0.42.0). */
+  issuers: (tenantId: string): readonly ['issuers', string] => ['issuers', tenantId] as const,
 
   /**
    * The tenant-wide namespace registrations (`GET /v1/namespaces` with no
    * `contextId`) — half of the two-call, override-aware merge every
    * namespace-registry consumer needs (see `lib/namespaceRegistry.ts`).
-   * Keyed on `tenantId`: unlike every other key in this file, a namespace
-   * registry query can run against a tenant that ISN'T the app's globally
-   * active one (`useNamespaceRegistry`'s `tenantOverride`, used by the
+   * A namespace registry query can also run against a tenant that ISN'T the
+   * app's globally active one (`useNamespaceRegistry`'s `tenantOverride`, used by the
    * scoped-key wizard's own tenant/env picker) — omitting it here would let
    * a Test-tenant caller serve a Live-tenant caller's cached page for up to
    * `staleTime`, the exact cross-tenant leak passing an explicit tenant was

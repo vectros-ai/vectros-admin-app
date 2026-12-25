@@ -36,7 +36,7 @@ describe('messages that state platform behaviour keep their exact wording', () =
   it('the usage estimate note: storage is charged weekly on the bytes held', () => {
     expect(en['usage.estimateNote']).toBe(
       'Storage is an in-period estimate: a month at your current stored bytes. Storage is charged weekly on the ' +
-        'bytes held. Credit values are rounded down to whole credits.',
+        'bytes held. Credit values are rounded down to whole credits, except overage, which is shown as billed.',
     );
   });
 

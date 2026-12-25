@@ -40,20 +40,21 @@ vi.mock('../../api/vectrosApi', async (importOriginal) => {
 const SAMPLE_REPORT = {
   period: '2026-07',
   credits: {
-    used: 62,
+    used: 73,
     limit: 1000,
-    remaining: 938,
+    remaining: 927,
     breakdown: {
       searchQueries: 12,
       searchIngest: 5,
       documents: 3,
       records: 8,
       identity: 1,
-      storageEstimate: 5,
+      storageEstimate: 1,
       reads: 2,
       dataOut: 2,
       scriptExecution: 7,
       publicAccess: 3,
+      publicSearch: 4,
       geocodeStored: 1,
       dataExport: 2,
       readAccessLog: 1,
@@ -61,6 +62,15 @@ const SAMPLE_REPORT = {
       tokenMints: 1,
       webhookAttempts: 2,
       publicSearchReindex: 3,
+      schemaBackfill: 5,
+      recoveryCopies: 6,
+    },
+  },
+  search: {
+    publicQueries: {
+      text: { count: 10, credits: 0, creditsMilli: 500 },
+      semantic: { count: 0, credits: 0, creditsMilli: 0 },
+      hybrid: { count: 120, credits: 4, creditsMilli: 4200 },
     },
   },
   reads: {
@@ -104,9 +114,9 @@ describe('UsagePage', () => {
 
     // Headline credit numbers + the billing period chip.
     expect(await screen.findByText('2026-07')).toBeInTheDocument();
-    expect(screen.getByText('62')).toBeInTheDocument();
+    expect(screen.getByText('73')).toBeInTheDocument();
     expect(screen.getByText('1,000')).toBeInTheDocument();
-    expect(screen.getByText('938')).toBeInTheDocument();
+    expect(screen.getByText('927')).toBeInTheDocument();
 
     // Category breakdown rows.
     const breakdown = screen.getByRole('table', { name: /credit breakdown/i });
@@ -162,6 +172,26 @@ describe('UsagePage', () => {
     expect(rendered).toHaveLength(Object.keys(SAMPLE_REPORT.credits.breakdown).length);
   });
 
+  it('shows public search on its own breakdown line and its searches by mode', async () => {
+    renderPage(vi.fn().mockResolvedValue(SAMPLE_REPORT));
+    const breakdown = await screen.findByRole('table', { name: /credit breakdown/i });
+    const line = within(breakdown).getByText('Public search').closest('tr')!;
+    expect(within(line as HTMLElement).getByText('4')).toBeInTheDocument();
+    const byMode = screen.getByRole('table', { name: /public searches by mode/i });
+    const hybrid = within(byMode).getByText('Hybrid').closest('tr')!;
+    expect(within(hybrid as HTMLElement).getByText('120')).toBeInTheDocument();
+    expect(within(hybrid as HTMLElement).getByText('4')).toBeInTheDocument();
+    expect(within(byMode).getByText('Text').closest('tr')).toHaveTextContent('10');
+  });
+
+  it('shows no public searches card when the API reports no section (an older API)', async () => {
+    const { search: _omit, ...older } = SAMPLE_REPORT;
+    void _omit;
+    renderPage(vi.fn().mockResolvedValue(older));
+    await screen.findByRole('table', { name: /credit breakdown/i });
+    expect(screen.queryByRole('table', { name: /public searches by mode/i })).not.toBeInTheDocument();
+  });
+
   it('itemises the script execution charge WITHOUT calling it trigger-only', async () => {
     renderPage(vi.fn().mockResolvedValue(SAMPLE_REPORT));
 
@@ -204,6 +234,8 @@ describe('UsagePage', () => {
     expect(within(rowFor('Token mints')).getByText('1')).toBeInTheDocument();
     expect(within(rowFor('Webhook attempts')).getByText('2')).toBeInTheDocument();
     expect(within(rowFor('Re-indexing for public search')).getByText('3')).toBeInTheDocument();
+    expect(within(rowFor('Schema backfills')).getByText('5')).toBeInTheDocument();
+    expect(within(rowFor('Replaced and deleted copies')).getByText('6')).toBeInTheDocument();
   });
 
   it('lists public cache hits as shared with the read allowance, and says why overage can exceed used minus allowance', async () => {
@@ -406,7 +438,7 @@ describe('UsagePage', () => {
       }),
     );
 
-    expect(await screen.findByText('62')).toBeInTheDocument();
+    expect(await screen.findByText('73')).toBeInTheDocument();
     // Both the limit and remaining slots say Unlimited on an unlimited plan.
     expect(screen.getAllByText('Unlimited')).toHaveLength(2);
   });

@@ -73,7 +73,7 @@
 // ---------------------------------------------------------------------------
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router';
+import { Link as RouterLink, useParams } from 'react-router';
 import {
   Alert,
   AppBar,
@@ -152,6 +152,7 @@ import { MAX_SCOPE_NAMESPACES } from '../../lib/scopeNamespace';
 import { drainPages, AUTH_PAGE_SIZE } from '../../lib/drainPages';
 import { useNamespaceRegistry } from '../../lib/namespaceRegistry';
 import { useBeforeNavigate } from '../../lib/useBeforeNavigate';
+import { useNavigateWhileMounted } from '../../lib/useNavigateWhileMounted';
 import {
   usePrincipalDirectory,
   userPrincipalId,
@@ -229,7 +230,7 @@ function formatOverridesValidationError(
 
 export function ProfileEditor(): React.JSX.Element {
   const intl = useIntl();
-  const navigate = useNavigate();
+  const navigate = useNavigateWhileMounted();
   const queryClient = useQueryClient();
   const tenant = useActiveTenantId();
   const { ctxId = '', principalId: principalIdParam = '' } = useParams<{
@@ -282,7 +283,7 @@ export function ProfileEditor(): React.JSX.Element {
 
   // ── Queries ────────────────────────────────────────────────────────────
   const profileQuery = useQuery({
-    queryKey: accessQueryKeys.profile(ctxId, principalIdFromUrl),
+    queryKey: accessQueryKeys.profile(tenant, ctxId, principalIdFromUrl),
     queryFn: () =>
       vectrosApiClient(tenant, ctxId).auth.getAccessProfile({
         contextId: ctxId,
@@ -294,7 +295,7 @@ export function ProfileEditor(): React.JSX.Element {
   // Roles for the Autocomplete. Already cached by ContextDetailPage
   // and RoleEditor — usually returns instantly here.
   const rolesQuery = useQuery({
-    queryKey: accessQueryKeys.roles(ctxId),
+    queryKey: accessQueryKeys.roles(tenant, ctxId),
     queryFn: () =>
       drainPages<RoleResponse>((startFrom) =>
         vectrosApiClient(tenant, ctxId).auth.listRoles(
@@ -612,7 +613,7 @@ export function ProfileEditor(): React.JSX.Element {
       });
     },
     onSuccess: (data) => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.profiles(ctxId) });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.profiles(tenant, ctxId) });
       // The Members surface's cross-context profile view reads through this
       // key too (MembersPage's per-row fan-out, MemberDetailPage's profiles
       // panel) — without this, a saved role/scope change would still show
@@ -629,7 +630,7 @@ export function ProfileEditor(): React.JSX.Element {
       } else if (data) {
         setBaseline(data);
         void queryClient.invalidateQueries({
-          queryKey: accessQueryKeys.profile(ctxId, principalIdFromUrl),
+          queryKey: accessQueryKeys.profile(tenant, ctxId, principalIdFromUrl),
         });
       }
     },
@@ -1270,7 +1271,7 @@ function CloneProfileDialog({
   sessionIdentity: Readonly<Record<string, string>>;
 }): React.JSX.Element {
   const intl = useIntl();
-  const navigate = useNavigate();
+  const navigate = useNavigateWhileMounted();
   const queryClient = useQueryClient();
   const tenant = useActiveTenantId();
 
@@ -1381,7 +1382,7 @@ function CloneProfileDialog({
       });
     },
     onSuccess: (data) => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.profiles(ctxId) });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.profiles(tenant, ctxId) });
       const clonedMemberId = data?.principalId ? userIdFromPrincipal(data.principalId) : undefined;
       if (clonedMemberId) {
         void queryClient.invalidateQueries({
@@ -1503,7 +1504,7 @@ function DeleteProfileDialog({
       doesn't hold. False (deletable) trivially when the profile has none. */
   blockedByOverrides: boolean;
 }): React.JSX.Element {
-  const navigate = useNavigate();
+  const navigate = useNavigateWhileMounted();
   const queryClient = useQueryClient();
   const tenant = useActiveTenantId();
 
@@ -1514,7 +1515,7 @@ function DeleteProfileDialog({
         principalId,
       }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.profiles(ctxId) });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.profiles(tenant, ctxId) });
       const deletedMemberId = userIdFromPrincipal(principalId);
       if (deletedMemberId) {
         void queryClient.invalidateQueries({

@@ -74,6 +74,7 @@ const BREAKDOWN_ROWS = [
   { field: 'dataOut', labelId: 'usage.categoryDataOut' },
   { field: 'scriptExecution', labelId: 'usage.categoryScriptExecution' },
   { field: 'publicAccess', labelId: 'usage.categoryPublicAccess' },
+  { field: 'publicSearch', labelId: 'usage.categoryPublicSearch' },
   { field: 'geocodeStored', labelId: 'usage.categoryGeocoding' },
   { field: 'dataExport', labelId: 'usage.categoryDataExport' },
   { field: 'readAccessLog', labelId: 'usage.categoryReadAccessLog' },
@@ -81,6 +82,15 @@ const BREAKDOWN_ROWS = [
   { field: 'tokenMints', labelId: 'usage.categoryTokenMints' },
   { field: 'webhookAttempts', labelId: 'usage.categoryWebhookAttempts' },
   { field: 'publicSearchReindex', labelId: 'usage.categoryPublicSearchReindex' },
+  { field: 'schemaBackfill', labelId: 'usage.categorySchemaBackfill' },
+  { field: 'recoveryCopies', labelId: 'usage.categoryRecoveryCopies' },
+] as const;
+
+/** The modes of `search.publicQueries`, in display order. */
+const PUBLIC_SEARCH_MODES = [
+  { mode: 'text', labelId: 'usage.searchModeText' },
+  { mode: 'semantic', labelId: 'usage.searchModeSemantic' },
+  { mode: 'hybrid', labelId: 'usage.searchModeHybrid' },
 ] as const;
 
 /** Every credit-bearing `CreditBreakdown` key — i.e. all of them except the
@@ -162,6 +172,8 @@ export function UsagePage(): React.JSX.Element {
   const report = usageQuery.data;
   const credits = report?.credits;
   const breakdown = credits?.breakdown;
+  // public searches by mode, for the account (or, for a context-confined credential, its own context: this section narrows)
+  const publicQueries = report?.search?.publicQueries;
   const reads = report?.reads;
   const unlimited = intl.formatMessage({ id: 'usage.unlimited' });
 
@@ -448,6 +460,49 @@ export function UsagePage(): React.JSX.Element {
                         <TableCell align="right">{formatBytes(reads.dataOut?.overageBytes)}</TableCell>
                         <TableCell align="right">{num(reads.dataOut?.overageCredits)}</TableCell>
                       </TableRow>
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Public searches by mode, with the credits each mode was charged (the Public search line above). An older API
+              reports no section, and then the card is not shown. */}
+          {publicQueries && (
+            <Card>
+              <CardContent>
+                <Typography variant="h6" component="h2" sx={{ fontWeight: 700, mb: 0.5 }}>
+                  <FormattedMessage id="usage.publicSearchTitle" />
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  <FormattedMessage id="usage.publicSearchSubtitle" />
+                </Typography>
+                <TableContainer component={Paper} variant="outlined">
+                  <Table size="small" aria-label={intl.formatMessage({ id: 'usage.publicSearchLabel' })}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>
+                          <FormattedMessage id="usage.colSearchMode" />
+                        </TableCell>
+                        <TableCell align="right">
+                          <FormattedMessage id="usage.colSearches" />
+                        </TableCell>
+                        <TableCell align="right">
+                          <FormattedMessage id="usage.colCredits" />
+                        </TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {PUBLIC_SEARCH_MODES.map((m) => (
+                        <TableRow key={m.mode}>
+                          <TableCell>
+                            <FormattedMessage id={m.labelId} />
+                          </TableCell>
+                          <TableCell align="right">{num(publicQueries[m.mode]?.count)}</TableCell>
+                          <TableCell align="right">{num(publicQueries[m.mode]?.credits)}</TableCell>
+                        </TableRow>
+                      ))}
                     </TableBody>
                   </Table>
                 </TableContainer>

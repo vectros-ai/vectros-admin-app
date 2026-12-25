@@ -76,6 +76,7 @@ import type {
   CreateInviteResponse,
   RoleResponse,
 } from '../../api/vectrosApi';
+import { accessQueryKeys } from '../../lib/accessQueryKeys';
 import { drainPages, AUTH_PAGE_SIZE } from '../../lib/drainPages';
 import { httpsUrlOrNull } from '../../lib/httpsUrl';
 
@@ -145,7 +146,7 @@ export function InviteMemberDialog({
   // the dialog is actually opened, mirroring the prior useEffect's open-gate.
   // Switching tenants mid-flight changes the queryKey → automatic refetch.
   const rolesQuery = useQuery({
-    queryKey: ['roles', tenant, INVITE_CONTEXT_ID],
+    queryKey: accessQueryKeys.roles(tenant, INVITE_CONTEXT_ID),
     queryFn: () =>
       drainPages<RoleResponse>((startFrom) =>
         vectrosApiClient(tenant).auth.listRoles(

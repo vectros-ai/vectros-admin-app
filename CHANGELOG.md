@@ -3,6 +3,35 @@
 All notable changes to the Vectros Admin App are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
+## 1.0.0 — 2026-12-24
+
+### Added
+
+- **The usage page shows public searches**: a line of their own in the credit breakdown, separate from Public access, and a table of the
+  period's searches and credits by mode.
+- The usage page's credit breakdown also lists schema backfills, and replaced and deleted copies.
+- The API logs can be filtered by the method `PATCH` and by the resource `connectors`.
+
+### Changed
+
+- **Confirming a new account asks for its password**, unless you created the account in the same browser tab just before.
+- **The tenant switcher shows the account's name with the environment**, for example "Acme (Live)", so you can tell the tenants of two
+  accounts apart.
+- **Built on SDK 1.0.0.**
+
+### Fixed
+
+- **Invited people can accept their invitation again.** The accept page called every invitation link "not valid".
+- **After you switch between live and test, or between accounts, the page you switched on loads its data again.** The role and access profile pages could keep the other environment's data, and saving then wrote it to the new one. If you belong to several accounts, creating a scoped key now works in whichever account you have open; it could fail with an error.
+- **Resending an invitation shows why it was refused.**
+- **After you switch tenant in another tab, an open page no longer keeps working with the old choice.** If your session can no longer
+  reach the tenant the page shows, the page moves to the one you switched to, and unsaved changes on it are lost. An owner can still
+  keep live and test of one account open side by side.
+
+### Security
+
+- **Updated the `vite` build tool to 8.1.7** (GHSA-p4f5-76q4-ffq7).
+
 ## 0.28.0 — 2026-12-11
 
 ### Added

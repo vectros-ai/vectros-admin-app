@@ -139,11 +139,13 @@ const RESOURCES = [
   // server allow-lists accept them as filters.
   'agents',
   'runs',
+  // Hosted MCP connectors.
+  'connectors',
 ] as const;
 type Resource = (typeof RESOURCES)[number];
 
 /** HTTP methods supported by the backend filter. */
-const METHODS = ['GET', 'POST', 'PUT', 'DELETE'] as const;
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 type Method = (typeof METHODS)[number];
 
 /** The longest time range one search may cover; the API refuses a longer one. */
@@ -410,7 +412,7 @@ export function LogsPage(): React.JSX.Element {
   // stays on "All contexts" and logs still work.
   const devApi = useDeveloperApi();
   const contextsQuery = useQuery({
-    queryKey: accessQueryKeys.appContexts(),
+    queryKey: accessQueryKeys.appContexts(tenant),
     queryFn: () =>
       drainPages<AppContextSummary>((startFrom) =>
         devApi.listAppContexts(startFrom, AUTH_PAGE_SIZE),

@@ -17,10 +17,18 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { AuthProvider } from '../../auth';
 import { AuthError } from '../../auth';
-import { makeMockAuthProvider as mockAdapter } from '../../test/mockAuthProvider';
+import { makeMockAuthProvider } from '../../test/mockAuthProvider';
 import type { FullMockProvider } from '../../test/mockAuthProvider';
 import { ConfirmPage } from './ConfirmPage';
 import { TestIntlProvider } from '../../test/intl';
+
+/** Signing in answers "waiting for its code", as it does for the right password of an unconfirmed account. */
+function mockAdapter(overrides: Partial<FullMockProvider> = {}): FullMockProvider {
+  return makeMockAuthProvider({
+    signIn: vi.fn().mockResolvedValue({ kind: 'CONFIRMATION_REQUIRED' }),
+    ...overrides,
+  });
+}
 
 function renderConfirm(provider: FullMockProvider, queryString = '') {
   return render(
@@ -98,6 +106,7 @@ describe('ConfirmPage — confirm flow', () => {
     renderConfirm(provider, '?email=alice%40example.com');
 
     await user.type(screen.getByLabelText(/verification code/i), '  123456  ');
+    await user.type(screen.getByLabelText(/^Password/), 'Right-1!');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
     await waitFor(() => {
@@ -119,6 +128,7 @@ describe('ConfirmPage — confirm flow', () => {
     renderConfirm(provider, '?email=alice%40example.com');
 
     await user.type(screen.getByLabelText(/verification code/i), '000000');
+    await user.type(screen.getByLabelText(/^Password/), 'Right-1!');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
     await waitFor(() => {
@@ -136,6 +146,7 @@ describe('ConfirmPage — confirm flow', () => {
     renderConfirm(provider, '?email=alice%40example.com');
 
     await user.type(screen.getByLabelText(/verification code/i), '111111');
+    await user.type(screen.getByLabelText(/^Password/), 'Right-1!');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
     await waitFor(() => {
@@ -169,6 +180,7 @@ describe('ConfirmPage — resend flow', () => {
 
     // Trigger the error first
     await user.type(screen.getByLabelText(/verification code/i), '000000');
+    await user.type(screen.getByLabelText(/^Password/), 'Right-1!');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
     await screen.findByText(/code you entered is incorrect/i);
 
@@ -219,6 +231,7 @@ describe('ConfirmPage — hardening', () => {
     renderConfirm(provider, '?email=alice%40example.com');
 
     await user.type(screen.getByLabelText(/verification code/i), '123456');
+    await user.type(screen.getByLabelText(/^Password/), 'Right-1!');
     await user.click(screen.getByRole('button', { name: 'Confirm' }));
 
     const button = await screen.findByRole('button', { name: 'Confirming…' });

@@ -673,6 +673,19 @@ describe('LogsPage', () => {
     expect(devApi.getAdminLogs).toHaveBeenCalledTimes(1);
   });
 
+  it('offers every method the API logs, PATCH included, and sends the pick', async () => {
+    const user = userEvent.setup();
+    const { devApi } = renderPage();
+    await user.click(screen.getByLabelText(/^method$/i));
+    const options = within(await screen.findByRole('listbox')).getAllByRole('option').map((o) => o.textContent);
+    expect(options.slice(1)).toEqual(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+    await user.click(screen.getByRole('option', { name: 'PATCH' }));
+    await user.click(screen.getByRole('button', { name: /fetch logs/i }));
+    await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(1));
+    const payload = (devApi.getAdminLogs as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload.method).toBe('PATCH');
+  });
+
   it('errors-only toggle flips aria-pressed and applies as a filter', async () => {
     const user = userEvent.setup();
     const { devApi } = renderPage();
@@ -756,6 +769,7 @@ describe('LogsPage', () => {
     'triggers',
     'agents',
     'runs',
+    'connectors',
   ];
 
   it('offers exactly the server-accepted resource filters, and nothing else', async () => {

@@ -807,6 +807,45 @@ describe('MembersPage', () => {
     );
   });
 
+  it('shows the reason when a resend is refused', async () => {
+    const user = userEvent.setup();
+    const resendInvite = vi.fn().mockRejectedValue(
+      new VectrosError({ statusCode: 429, body: { message: 'Rate limit exceeded. Please try again later.' } }),
+    );
+    vi.mocked(vectrosApiClient).mockReturnValue(
+      makeMockClient({ resendInvite }) as never,
+    );
+    const listUserProfiles = vi.fn().mockImplementation((id: string) =>
+      Promise.resolve(
+        pageOf([{ contextId: 'default', principalId: `usr_${id}`, roleId: 'tmpl-owner', status: 'active' }]),
+      ),
+    );
+    vi.mocked(useDeveloperApi).mockReturnValue(makeMockDeveloperApi({ listUserProfiles }) as never);
+    render(
+      <TestIntlProvider>
+        <MemoryRouter>
+          <TestTenantProvider kind="test">
+            <MembersPage />
+          </TestTenantProvider>
+        </MemoryRouter>
+      </TestIntlProvider>,
+    );
+    await screen.findByText('bob@example.com');
+    // Let the cross-context query settle so resend's roleId derivation sees it.
+    await waitFor(() => expect(listUserProfiles).toHaveBeenCalled());
+    // Wait past the client-side scope gate's own async mint before
+    // clicking, or the button is still disabled and the click is a no-op.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /resend invite/i })).toBeEnabled(),
+    );
+
+    await user.click(screen.getByRole('button', { name: /resend invite/i }));
+
+    expect(await screen.findByText(/couldn't re-send that invitation/i)).toBeInTheDocument();
+    expect(screen.getByText('Rate limit exceeded. Please try again later.')).toBeInTheDocument();
+    expect(resendInvite).toHaveBeenCalledTimes(1);
+  });
+
   it('resends on a test tenant, same as live', async () => {
     // Same backend fix as the Invite tests above: resend resolves the
     // caller's own bound tenant, so it now acts identically on Test.

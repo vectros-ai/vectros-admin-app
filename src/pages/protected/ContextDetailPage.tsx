@@ -21,7 +21,7 @@
 //
 // Cache reuse — and why tab-switch is instant:
 //   ContextsPage's row-count parallel `useQueries` already populate
-//   `accessQueryKeys.roles(ctxId)` and `accessQueryKeys.profiles(ctxId)`
+//   `accessQueryKeys.roles(tenant, ctxId)` and `accessQueryKeys.profiles(tenant, ctxId)`
 //   for every context the account has. When the user clicks into a context,
 //   THIS page's `useQuery` on the same key returns the cached data without
 //   a round-trip. The tab strip then switches between two ALREADY-loaded
@@ -104,7 +104,7 @@ export function ContextDetailPage(): React.JSX.Element {
   // here. Tabs render even while this is in flight — the breadcrumb has
   // the ctxId from the URL, which is enough for orientation.
   const contextQuery = useQuery({
-    queryKey: accessQueryKeys.appContext(ctxId),
+    queryKey: accessQueryKeys.appContext(tenant, ctxId),
     queryFn: () => vectrosApiClient(tenant, ctxId).auth.getAppContext({ contextId: ctxId }),
     enabled: ctxId !== '' && !isReservedControlPlane,
   });
@@ -198,7 +198,7 @@ function RolesTab({ ctxId }: { ctxId: string }): React.JSX.Element {
   const tenant = useActiveTenantId();
 
   const rolesQuery = useQuery({
-    queryKey: accessQueryKeys.roles(ctxId),
+    queryKey: accessQueryKeys.roles(tenant, ctxId),
     queryFn: () =>
       drainPages<RoleResponse>((startFrom) =>
         vectrosApiClient(tenant, ctxId).auth.listRoles(
@@ -353,7 +353,7 @@ function ProfilesTab({ ctxId }: { ctxId: string }): React.JSX.Element {
   const { resolve: resolvePrincipal } = usePrincipalDirectory();
 
   const profilesQuery = useQuery({
-    queryKey: accessQueryKeys.profiles(ctxId),
+    queryKey: accessQueryKeys.profiles(tenant, ctxId),
     queryFn: () =>
       drainPages<AccessProfileResponse>((startFrom) =>
         vectrosApiClient(tenant, ctxId).auth.listAccessProfiles(

@@ -69,6 +69,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useDeveloperApi } from '../../api/developerApi';
 import type { IssuerSummary, SelfSignupPolicy } from '../../api/developerApi';
+import { useActiveTenantId } from '../../auth';
 import { accessQueryKeys } from '../../lib/accessQueryKeys';
 import { drainPages, AUTH_PAGE_SIZE } from '../../lib/drainPages';
 import { classifyVerifyRefusal } from './issuerVerifyRefusal';
@@ -81,9 +82,10 @@ export function IssuersPage(): React.JSX.Element {
   const intl = useIntl();
   const queryClient = useQueryClient();
   const devApi = useDeveloperApi();
+  const tenant = useActiveTenantId();
 
   const issuersQuery = useQuery({
-    queryKey: accessQueryKeys.issuers(),
+    queryKey: accessQueryKeys.issuers(tenant),
     queryFn: () =>
       drainPages<IssuerSummary>((startFrom) => devApi.listIssuers(startFrom, AUTH_PAGE_SIZE)),
   });
@@ -93,7 +95,7 @@ export function IssuersPage(): React.JSX.Element {
   const [verifyTarget, setVerifyTarget] = useState<IssuerSummary | null>(null);
 
   const handleRefresh = (): void => {
-    void queryClient.invalidateQueries({ queryKey: accessQueryKeys.issuers() });
+    void queryClient.invalidateQueries({ queryKey: accessQueryKeys.issuers(tenant) });
   };
 
   return (
@@ -296,6 +298,7 @@ function IssuerEditorDialog({
   const intl = useIntl();
   const queryClient = useQueryClient();
   const devApi = useDeveloperApi();
+  const tenant = useActiveTenantId();
   const titleElementId = useId();
 
   const [subClaim, setSubClaim] = useState('');
@@ -327,7 +330,7 @@ function IssuerEditorDialog({
       });
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.issuers() });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.issuers(tenant) });
       onClose();
     },
   });
@@ -543,6 +546,7 @@ function IssuerVerifyDialog({
   const intl = useIntl();
   const queryClient = useQueryClient();
   const devApi = useDeveloperApi();
+  const tenant = useActiveTenantId();
   const titleElementId = useId();
 
   const [token, setToken] = useState('');
@@ -556,7 +560,7 @@ function IssuerVerifyDialog({
       await devApi.verifyIssuer(target.issuerId, token.trim());
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.issuers() });
+      void queryClient.invalidateQueries({ queryKey: accessQueryKeys.issuers(tenant) });
       onClose();
     },
   });

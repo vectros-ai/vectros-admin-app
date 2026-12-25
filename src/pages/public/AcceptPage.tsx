@@ -4,8 +4,9 @@
 // The driver of the invitation-acceptance flow end-to-end:
 //
 //   1. Invitee clicks the link in their email.
-//   2. This page decodes the invite token (CLIENT-SIDE, UX ONLY — see
-//      src/invitations/token.ts header for the trust-boundary explanation).
+//   2. This page reads the invite token (CLIENT-SIDE, UX ONLY, signature NOT
+//      verified and no network call — see src/invitations/token.ts header for
+//      the trust-boundary explanation).
 //   3. Renders a signup form with the email PRE-FILLED + LOCKED to the token's
 //      email claim (prevents a spectator who got the link from signing up
 //      under a different identity).
@@ -30,43 +31,26 @@
 // always Cognito, so this page stays as-is.
 // ---------------------------------------------------------------------------
 
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Alert, Button, Link, Stack, TextField, Typography } from '@mui/material';
 
 import { FormattedMessage, useIntl } from 'react-intl';
-import type { IntlShape } from 'react-intl';
 
 import { useAuth, useCurrentTenant, authErrorToMessage, AuthError } from '../../auth';
 import type { SignUpResult } from '../../auth';
+import { rememberSignUpPassword } from '../../auth/signUpPassword';
 import { AuthCard } from '@vectros-ai/react';
-import { LoadingBlock } from '@vectros-ai/react';
 import { PasswordField } from '@vectros-ai/react';
 import { SubmitButton } from '@vectros-ai/react';
 import { BRAND } from '../../brand';
 import { decodeInviteToken } from '../../invitations/token';
-import type { InviteTokenClaims, InviteTokenDecodeResult } from '../../invitations/token';
-
-function welcomeSubtitle(intl: IntlShape, claims: InviteTokenClaims): string {
-  if (claims.inviterName && claims.orgName) {
-    return intl.formatMessage(
-      { id: 'accept.invitedByAndOrg' },
-      { inviter: claims.inviterName, org: claims.orgName },
-    );
-  }
-  if (claims.orgName) {
-    return intl.formatMessage({ id: 'accept.invitedToOrg' }, { org: claims.orgName });
-  }
-  if (claims.inviterName) {
-    return intl.formatMessage({ id: 'accept.invitedByInviter' }, { inviter: claims.inviterName });
-  }
-  return intl.formatMessage({ id: 'accept.subtitleGeneric' }, { productName: BRAND.productName });
-}
+import type { InviteTokenClaims } from '../../invitations/token';
 
 /**
  * Display the error variant of the page (no token, malformed, expired).
- * Centralized so all four "this won't work" cases share visual structure.
+ * Centralized so all "this won't work" cases share visual structure.
  */
 function ErrorState({ message }: { readonly message: string }): React.JSX.Element {
   const intl = useIntl();
@@ -149,7 +133,6 @@ function AutoLinkCard({
     <AuthCard
       brandName={BRAND.productName}
       title={intl.formatMessage({ id: 'accept.autoLinkTitle' })}
-      subtitle={welcomeSubtitle(intl, claims)}
       footer={
         <Link component={RouterLink} to="/" variant="body2">
           <FormattedMessage id="accept.autoLinkCancel" />
@@ -284,7 +267,6 @@ function SignInToLinkCard({
     <AuthCard
       brandName={BRAND.productName}
       title={intl.formatMessage({ id: 'accept.existingIdentityTitle' })}
-      subtitle={welcomeSubtitle(intl, claims)}
     >
       <Stack spacing={2}>
         <Typography variant="body1">
@@ -318,30 +300,10 @@ export function AcceptPage(): React.JSX.Element {
   const { signUp, user } = useAuth();
   const intl = useIntl();
 
-  // Token decode is async — the decoder cryptographically
-  // verifies the signature against the platform's JWKS, which requires a
-  // network fetch + Web Crypto API ECDSA op. We start in 'PENDING' while
-  // the verify is in flight, then transition to the resolved result. The
-  // brief PENDING window is masked by a quiet loading state — typical
-  // verify latency is <100ms with JWKS warm-cached.
-  const [decoded, setDecoded] = useState<InviteTokenDecodeResult | 'PENDING' | null>(
-    rawToken ? 'PENDING' : null,
-  );
-
-  useEffect(() => {
-    if (!rawToken) {
-      setDecoded(null);
-      return undefined;
-    }
-    let cancelled = false;
-    setDecoded('PENDING');
-    void decodeInviteToken(rawToken).then((result) => {
-      if (!cancelled) setDecoded(result);
-    });
-    return (): void => {
-      cancelled = true;
-    };
-  }, [rawToken]);
+  // Read, not verified: the server verifies the signature when the form is
+  // submitted (see src/invitations/token.ts). Memoized so that a token that
+  // expires while the invitee types does not take the form away.
+  const decoded = useMemo(() => (rawToken ? decodeInviteToken(rawToken) : null), [rawToken]);
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -354,29 +316,10 @@ export function AcceptPage(): React.JSX.Element {
   // doomed signup form + a generic inline error.
   const [existingIdentity, setExistingIdentity] = useState(false);
 
-  // ---- Loading + error states — render and bail ----
+  // ---- Error states — render and bail ----
 
-  if (!rawToken) {
+  if (!rawToken || !decoded) {
     return <ErrorState message={intl.formatMessage({ id: 'accept.errorNoToken' })} />;
-  }
-  if (decoded === 'PENDING' || decoded === null) {
-    // Loading state — the JWKS-backed token verify is in flight. A labeled
-    // LoadingBlock announces the in-progress work to assistive technology
-    // (the prior text-only card was silent to a screen reader). The typical
-    // case is <100ms with JWKS warm-cached.
-    return (
-      <AuthCard
-        brandName={BRAND.productName}
-        title={intl.formatMessage({ id: 'accept.verifyingTitle' })}
-      >
-        <Stack spacing={2}>
-          <Typography variant="body1" color="text.secondary">
-            <FormattedMessage id="accept.verifyingSubtitle" />
-          </Typography>
-          <LoadingBlock label={intl.formatMessage({ id: 'accept.verifyingTitle' })} />
-        </Stack>
-      </AuthCard>
-    );
   }
   if (decoded.kind === 'MALFORMED' || decoded.kind === 'INVALID_ISSUER') {
     return <ErrorState message={intl.formatMessage({ id: 'accept.errorMalformed' })} />;
@@ -387,18 +330,8 @@ export function AcceptPage(): React.JSX.Element {
   if (decoded.kind === 'NOT_YET_VALID') {
     return <ErrorState message={intl.formatMessage({ id: 'accept.errorNotYetValid' })} />;
   }
-  if (decoded.kind === 'INVALID_SIGNATURE') {
-    // Specific copy — this is the "tampered token" signal. Same recovery
-    // path as MALFORMED (ask the inviter to resend) but distinct
-    // diagnostic in case operators ever need to differentiate from
-    // CloudFront/access logs.
-    return <ErrorState message={intl.formatMessage({ id: 'accept.errorInvalidSignature' })} />;
-  }
-  if (decoded.kind === 'JWKS_UNAVAILABLE') {
-    return <ErrorState message={intl.formatMessage({ id: 'accept.errorJwksUnavailable' })} />;
-  }
 
-  // ---- VALID token ----
+  // ---- Readable token ----
 
   const { claims } = decoded;
 
@@ -468,6 +401,8 @@ export function AcceptPage(): React.JSX.Element {
       setPassword('');
       setConfirmPassword('');
       if (result.kind === 'CONFIRMATION_REQUIRED') {
+        // The confirm page signs in before it confirms; kept in memory for it, for this tab.
+        rememberSignUpPassword(claims.email, password);
         const params = new URLSearchParams();
         params.set('email', claims.email);
         params.set('t', rawToken);
@@ -499,7 +434,10 @@ export function AcceptPage(): React.JSX.Element {
     <AuthCard
       brandName={BRAND.productName}
       title={intl.formatMessage({ id: 'accept.titleWelcome' })}
-      subtitle={welcomeSubtitle(intl, claims)}
+      subtitle={intl.formatMessage(
+        { id: 'accept.subtitleGeneric' },
+        { productName: BRAND.productName },
+      )}
       footer={
         <Link component={RouterLink} to="/login" variant="body2">
           <FormattedMessage id="accept.backToSignIn" />

@@ -12,7 +12,7 @@
 //   5. confirmation — call `auth.createScopedKey`; show rawKey ONCE on
 //                     201, or a "key already exists" notice on 200
 //                     (idempotent match — see the contract note below, which
-//                     0.43.0 made conditional). 5-min Rust-authorizer-cache
+//                     0.43.0 made conditional). 5-min authorization-cache
 //                     warning surfaced here.
 //
 // This step lands:
@@ -32,9 +32,8 @@
 // existing key's metadata, so a repeat POST of a tuple whose key already
 // exists is refused too. Read the 200 branch as "idempotent match, given
 // both are active."
-// The authorizer's policy cache means a freshly minted key can
-// take up to a few minutes to start authorizing — surface that in the
-// confirmation step where it matters.
+// A fresh key works right away. A refusal it was already given can stay
+// cached for up to 5 minutes: surface that in the confirmation step.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useId, useMemo, useState } from 'react';
@@ -91,6 +90,7 @@ import type {
 } from '../../api/vectrosApi';
 import { useDeveloperApi } from '../../api/developerApi';
 import type { AppContextSummary } from '../../api/developerApi';
+import { accessQueryKeys } from '../../lib/accessQueryKeys';
 import { drainPages, AUTH_PAGE_SIZE } from '../../lib/drainPages';
 import { useNamespaceRegistry } from '../../lib/namespaceRegistry';
 import { RESERVED_VECTROS_ADMIN_CONTEXT_ID } from '../../lib/reservedContexts';
@@ -200,7 +200,7 @@ export function ScopedKeyCreateDialog({
 }: ScopedKeyCreateDialogProps): React.JSX.Element {
   const intl = useIntl();
   const activeTenant = useActiveTenantId();
-  const { memberships } = useCurrentTenant();
+  const { memberships, activeMembership } = useCurrentTenant();
   const titleId = useId();
 
   // Wizard state.
@@ -225,12 +225,14 @@ export function ScopedKeyCreateDialog({
   const [result, setResult] = useState<ScopedKeyResponse | null>(null);
 
   // The tenant the whole wizard operates in — resolved from the selected env
-  // radio (not the active TenantSwitcher), so the context list, the profile
+  // radio (not the active TenantSwitcher) within the active account, so the context list, the profile
   // check/create, and the key mint all target the SAME tenant. Falls back to the
   // active tenant if the env's membership isn't found (shouldn't happen).
   const targetTenantId = useMemo(
-    () => memberships.find((m) => m.tenantKind === env)?.tenantId ?? activeTenant,
-    [memberships, env, activeTenant],
+    () =>
+      memberships.find((m) => m.tenantKind === env && m.partnerId === activeMembership?.partnerId)
+        ?.tenantId ?? activeTenant,
+    [memberships, env, activeMembership, activeTenant],
   );
 
   const queryClient = useQueryClient();
@@ -975,7 +977,7 @@ function ContextStep({
   // surface that can enumerate every context (a context-pinned bearer sees just
   // its own). Keys are bound to a data context, so this is the picker's source.
   const contextsQuery = useQuery({
-    queryKey: ['appContexts', tenantId],
+    queryKey: accessQueryKeys.appContexts(tenantId),
     queryFn: () =>
       drainPages<AppContextSummary>((startFrom) =>
         devApi.listAppContexts(startFrom, AUTH_PAGE_SIZE),
