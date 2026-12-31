@@ -33,9 +33,8 @@
 // ---------------------------------------------------------------------------
 
 import { useCallback } from 'react';
-import { decodeJwt } from 'jose';
 
-import { assertSessionAccount, useAuth, useCurrentTenant } from '../auth';
+import { useCurrentTenant } from '../auth';
 import { API_CONFIG } from '../config';
 import type { AccessProfileResponse, AdminLogsResponse, ScopedKeyResponse } from './vectrosApi';
 
@@ -115,6 +114,8 @@ export interface IssuerSummary {
   /** ISO-8601 UTC registration timestamp. */
   readonly createdAt?: string;
   readonly selfSignupPolicies?: ReadonlyArray<SelfSignupPolicy>;
+  /** The client ids allowed to request tokens for this registration. Absent or empty: any. */
+  readonly authorizedParties?: ReadonlyArray<string>;
   /**
    * The three challenge fields, present ONLY while `status` is `pending_verification` (absent once
    * active or suspended). Configure the identity provider to stamp `verificationClaim` with
@@ -174,6 +175,8 @@ export interface TriggerFailureEntry {
   readonly schemaId?: string;
   readonly event?: string;
   readonly recordId?: string;
+  /** ISO-8601 UTC — for a rule with a schedule, the time the run was for. Such a failure has no `schemaId`, `event` or `recordId`. */
+  readonly scheduledTime?: string;
   readonly executionDepth?: number;
   readonly durationMs?: number;
   /** ISO-8601 UTC — when this firing first failed. */
@@ -563,19 +566,9 @@ export function createDeveloperApi(deps: {
   };
 }
 
-/** The tenant an ID token acts in, or null when it names none. */
-function sessionTenantOf(idToken: string): string | null {
-  try {
-    const tenant = decodeJwt(idToken)['active_tenant'];
-    return typeof tenant === 'string' ? tenant : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * React hook returning a {@link DeveloperApi} bound to the active tenant. Reads
- * the id token from the auth provider and the tenant's live/test kind from the
+ * the id token and the tenant's live/test kind from the
  * active membership — both already resolved by the providers the app mounts.
  *
  * Throws if there is no active membership: the app-context pages render behind
@@ -583,8 +576,10 @@ function sessionTenantOf(idToken: string): string | null {
  * defaulting the tenant kind could target the wrong tenant.
  */
 export function useDeveloperApi(tenantOverride?: TenantKind): DeveloperApi {
-  const { getIdToken: readIdToken } = useAuth();
-  const { activeMembership, memberships } = useCurrentTenant();
+  // Each request carries an ID token checked against the account on screen: the
+  // Developer API acts on the account the token names, and that can be switched in
+  // another tab or app.
+  const { activeMembership, getAccountIdToken: getIdToken } = useCurrentTenant();
 
   if (!activeMembership) {
     throw new Error(
@@ -598,15 +593,6 @@ export function useDeveloperApi(tenantOverride?: TenantKind): DeveloperApi {
   // whole flow stays in one tenant.
   const tenant: TenantKind =
     tenantOverride ?? (activeMembership.tenantKind === 'test' ? 'test' : 'live');
-
-  // The routes act in the ID token's account. After a switch in another tab that
-  // can be another one than this page shows; such a request is not sent.
-  const { tenantId } = activeMembership;
-  const getIdToken = useCallback(async () => {
-    const idToken = await readIdToken();
-    if (idToken) assertSessionAccount(sessionTenantOf(idToken), tenantId, memberships);
-    return idToken;
-  }, [readIdToken, tenantId, memberships]);
 
   // Stable across renders for the same tenant kind so dependent queryFns don't
   // re-create their identity on every render.

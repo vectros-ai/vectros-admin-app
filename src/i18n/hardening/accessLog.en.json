@@ -34,7 +34,7 @@
   "accessLog.columnResource": "Resource read",
   "accessLog.columnCaller": "Caller key",
   "accessLog.columnRevealed": "Sensitive revealed",
-  "accessLog.columnDestination": "Delivered to",
+  "accessLog.columnDestination": "Destination",
   "accessLog.revealedYes": "Revealed",
   "accessLog.viaAgentRun": "via agent {agent} · run {run}",
   "accessLog.viaOther": "via {kind} {ref}",

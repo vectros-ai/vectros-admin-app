@@ -70,10 +70,12 @@ import {
   toWireScopeClauses,
 } from '../../components/ScopeEditor';
 import type { ScopeClause } from '../../components/ScopeEditor';
+import { PermissionTooltip } from '../../components/PermissionTooltip';
 import { useActiveTenantId } from '../../auth';
 import { vectrosApiClient } from '../../api/vectrosApi';
 import type { AccessProfileResponse, RoleResponse } from '../../api/vectrosApi';
 import { accessQueryKeys } from '../../lib/accessQueryKeys';
+import { useAccessWriteGate } from '../../lib/useAccessWriteGate';
 import { drainPages, AUTH_PAGE_SIZE } from '../../lib/drainPages';
 import { useNamespaceRegistry } from '../../lib/namespaceRegistry';
 import { useBeforeNavigate } from '../../lib/useBeforeNavigate';
@@ -97,6 +99,9 @@ export function RoleEditor(): React.JSX.Element {
   const { ctxId = '', tplId = '' } = useParams<{ ctxId: string; tplId: string }>();
 
   const isCreate = tplId === 'new';
+
+  const gate = useAccessWriteGate(ctxId, 'role');
+  const canSave = isCreate ? gate.canCreate : gate.canUpdate;
 
   // Form state.
   const [roleId, setRoleId] = useState('');
@@ -371,23 +376,27 @@ export function RoleEditor(): React.JSX.Element {
           <Stack direction="row" spacing={1}>
             {/* Gated on `baseline` so Clone/Delete can't fire before the role
                 loads — Clone with a null source rejects with "No source". */}
-            <Button
-              variant="outlined"
-              startIcon={<ContentCopyIcon />}
-              onClick={() => setCloneOpen(true)}
-              disabled={baseline == null}
-            >
-              <FormattedMessage id="access.shared.clone" />
-            </Button>
-            <Button
-              variant="outlined"
-              color="error"
-              startIcon={<DeleteOutlineIcon />}
-              onClick={() => setDeleteOpen(true)}
-              disabled={baseline == null}
-            >
-              <FormattedMessage id="access.shared.delete" />
-            </Button>
+            <PermissionTooltip action="clone" allowed={gate.canCreate} permission="profiles:c">
+              <Button
+                variant="outlined"
+                startIcon={<ContentCopyIcon />}
+                onClick={() => setCloneOpen(true)}
+                disabled={baseline == null || !gate.canCreate}
+              >
+                <FormattedMessage id="access.shared.clone" />
+              </Button>
+            </PermissionTooltip>
+            <PermissionTooltip action="delete" allowed={gate.canDelete} permission="profiles:d">
+              <Button
+                variant="outlined"
+                color="error"
+                startIcon={<DeleteOutlineIcon />}
+                onClick={() => setDeleteOpen(true)}
+                disabled={baseline == null || !gate.canDelete}
+              >
+                <FormattedMessage id="access.shared.delete" />
+              </Button>
+            </PermissionTooltip>
           </Stack>
         )}
       </Stack>
@@ -541,14 +550,16 @@ export function RoleEditor(): React.JSX.Element {
           >
             <FormattedMessage id="access.shared.cancel" />
           </Button>
-          <SubmitButton
-            variant="contained"
-            onClick={() => saveMutation.mutate()}
-            disabled={!canSubmit}
-            pending={saveMutation.isPending}
-          >
-            <FormattedMessage id="access.shared.save" />
-          </SubmitButton>
+          <PermissionTooltip action="save" allowed={canSave} permission={isCreate ? 'profiles:c' : 'profiles:u'}>
+            <SubmitButton
+              variant="contained"
+              onClick={() => saveMutation.mutate()}
+              disabled={!canSubmit || !canSave}
+              pending={saveMutation.isPending}
+            >
+              <FormattedMessage id="access.shared.save" />
+            </SubmitButton>
+          </PermissionTooltip>
         </Toolbar>
       </AppBar>
 

@@ -7,6 +7,9 @@
 // AppBar — one option per membership from useCurrentTenant(), under its name.
 // The name carries both the account and the environment, e.g. "Acme (Live)", so
 // a user in two accounts can tell their two live tenants apart.
+// Two accounts with the same name also show the start of their id. A membership
+// that isn't active (for example, suspended) is listed but disabled: the server
+// refuses to switch to it.
 //
 // (Earlier this was a ToggleButtonGroup. It was replaced with a dropdown: the
 // segmented buttons were styled for a dark AppBar and read as a near-invisible
@@ -19,21 +22,51 @@
 //   - exactly one membership → a static label (nothing to switch between).
 //   - two or more → the dropdown.
 //
-// `setTenant` is a server-side operation (persist + token refresh + refetch), so
+// `setTenant` is a server-side operation (persist + token refresh), so
 // the control disables while a switch is in flight (a second swap can't race the
 // first) or a save is under way, and surfaces a failure via a toast — the right
-// affordance for a top-nav control with no inline space, since the underlying
-// error isn't user-actionable.
+// affordance for a top-nav control with no inline space. A membership that stopped
+// being active since the list was loaded gets its own message; any other failure
+// gets a generic one.
 // ---------------------------------------------------------------------------
 
 import { useEffect, useState } from 'react';
-import { useIsMutating, useQueryClient } from '@tanstack/react-query';
+import { useMutationState, useQueryClient } from '@tanstack/react-query';
 import { Alert, FormControl, MenuItem, Select, Snackbar, Typography } from '@mui/material';
 import type { SelectChangeEvent } from '@mui/material';
 import { useIntl } from 'react-intl';
 
-import { useCurrentTenant } from '../auth';
-import type { TenantId } from '../auth';
+import { authErrorToMessage, isAuthError, useCurrentTenant } from '../auth';
+import type { TenantId, TenantMembership } from '../auth';
+
+
+/** Whether the server lets the user act in this tenant. A pending membership
+ *  can still be selected; a suspended one can't, nor one whose status this
+ *  version doesn't know (the server refuses those too). Like the server, it
+ *  ignores the status's case and takes a missing one as usable. */
+function isSelectable(m: TenantMembership): boolean {
+  const status = (m.status as string | null | undefined)?.toUpperCase();
+  return !status || status === 'ACTIVE' || status === 'PENDING';
+}
+
+/** How much of an account id tells two accounts with the same name apart. */
+const SHORT_ID_LENGTH = 8;
+
+/** The account's name: the server labels a tenant "<account> (Live)" or "<account> (Test)". */
+function accountName(m: TenantMembership): string {
+  return m.tenantName.replace(/\s*\((Live|Test)\)\s*$/, '').trim();
+}
+
+/** The accounts whose name another account in the list also has. */
+function sameNamedAccounts(memberships: ReadonlyArray<TenantMembership>): ReadonlySet<string> {
+  const byName = new Map<string, Set<string>>();
+  for (const m of memberships) {
+    if (!m.tenantName) continue;
+    const name = accountName(m);
+    byName.set(name, (byName.get(name) ?? new Set<string>()).add(m.partnerId));
+  }
+  return new Set([...byName.values()].filter((ids) => ids.size > 1).flatMap((ids) => [...ids]));
+}
 
 /** How long a save keeps the switcher off: longer than the API takes to answer or give up. */
 const SAVE_WAIT_MS = 30_000;
@@ -41,17 +74,19 @@ const SAVE_WAIT_MS = 30_000;
 /** Whether a save is under way. It belongs to the tenant on screen, and its page has to
  *  stay to tell how it ended. One that is never answered counts only for SAVE_WAIT_MS. */
 function useSaving(): boolean {
-  const saving = useIsMutating() > 0;
-  const [gaveUp, setGaveUp] = useState(false);
+  // When the newest save under way began; 0 when there is none. An older one that hangs
+  // must not use up the time of the next.
+  const newest = Math.max(
+    0,
+    ...useMutationState({ filters: { status: 'pending' }, select: (m) => m.state.submittedAt }),
+  );
+  const [gaveUpOn, setGaveUpOn] = useState(0);
   useEffect(() => {
-    if (!saving) return;
-    const timer = setTimeout(() => setGaveUp(true), SAVE_WAIT_MS);
-    return () => {
-      clearTimeout(timer);
-      setGaveUp(false);
-    };
-  }, [saving]);
-  return saving && !gaveUp;
+    if (newest === 0) return;
+    const timer = setTimeout(() => setGaveUpOn(newest), newest + SAVE_WAIT_MS - Date.now());
+    return () => clearTimeout(timer);
+  }, [newest]);
+  return newest > gaveUpOn;
 }
 
 export function TenantSwitcher(): React.JSX.Element | null {
@@ -61,10 +96,11 @@ export function TenantSwitcher(): React.JSX.Element | null {
   const saving = useSaving();
 
   // `switching` disables the control while a switch settles (so a second swap
-  // can't race the first); `switchFailed` surfaces a failure (a failed persist /
-  // token refresh / refetch would otherwise leave the user with no feedback).
+  // can't race the first); `switchError` holds the failure message (a failed
+  // persist / token refresh would otherwise leave the user with no feedback). It is kept while the toast closes, so its text doesn't vanish early.
   const [switching, setSwitching] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
+  const [switchError, setSwitchError] = useState('');
 
   // `loading` is initial-only (a later switch does NOT flip it), so once we're
   // past the initial load the control stays mounted across a switch — `switching`
@@ -73,20 +109,28 @@ export function TenantSwitcher(): React.JSX.Element | null {
 
   const label = intl.formatMessage({ id: 'layout.tenantSwitcherLabel' });
 
+  // The server's label names the account and the environment. Where two accounts have
+  // the same name, the start of the account id tells them apart.
+  const sameNamed = sameNamedAccounts(memberships);
+  const optionLabel = (m: TenantMembership): string => {
+    const base = m.partnerId && sameNamed.has(m.partnerId) ? `${m.tenantName} (${m.partnerId.slice(0, SHORT_ID_LENGTH)})` : m.tenantName;
+    return isSelectable(m)
+      ? base
+      : intl.formatMessage({ id: 'layout.tenantNotActive' }, { tenant: base });
+  };
+
   // Single membership → a static label; there's nothing to switch between.
   if (memberships.length === 1) {
     const only = memberships[0];
     return (
       <Typography variant="body2" sx={{ color: 'inherit', fontWeight: 600 }} aria-label={label}>
-        {only?.tenantName}
+        {only ? optionLabel(only) : ''}
       </Typography>
     );
   }
 
-  // `setTenant` refetches the page being left too, before it is gone. By then the
-  // sign-in is on the new account, so the answer can be that account's data under a
-  // key of the one left. Drop everything held for the tenant left (and its account,
-  // if that changed), so switching back reads it again.
+  // Drop everything held for the tenant left (and its account, if that changed), so
+  // switching back reads it again.
   const forget = (left: TenantId | null, next: TenantId): void => {
     const accountOf = (id: TenantId | null): string | undefined =>
       memberships.find((m) => m.tenantId === id)?.partnerId;
@@ -100,6 +144,8 @@ export function TenantSwitcher(): React.JSX.Element | null {
     // Select fires onChange only on a real change, but guard anyway: re-selecting
     // the active tenant would needlessly drop the token cache + refetch.
     if (next === tenant || switching || saving) return;
+    // A disabled option only blocks the pointer; don't rely on that alone.
+    if (!memberships.some((m) => m.tenantId === next && isSelectable(m))) return;
     setSwitchFailed(false);
     setSwitching(true);
     // Await so a failure surfaces; on success the provider re-renders with the new
@@ -107,7 +153,12 @@ export function TenantSwitcher(): React.JSX.Element | null {
     // dropdown stays visually consistent with the real state.
     void setTenant(next)
       .then(() => forget(tenant, next))
-      .catch(() => {
+      .catch((e: unknown) => {
+        setSwitchError(
+          isAuthError(e) && e.code === 'MEMBERSHIP_INACTIVE'
+            ? authErrorToMessage(intl, e)
+            : intl.formatMessage({ id: 'layout.tenantSwitchError' }),
+        );
         setSwitchFailed(true);
       })
       .finally(() => {
@@ -135,8 +186,8 @@ export function TenantSwitcher(): React.JSX.Element | null {
           }}
         >
           {memberships.map((m) => (
-            <MenuItem key={m.tenantId} value={m.tenantId}>
-              {m.tenantName}
+            <MenuItem key={m.tenantId} value={m.tenantId} disabled={!isSelectable(m)}>
+              {optionLabel(m)}
             </MenuItem>
           ))}
         </Select>
@@ -148,10 +199,9 @@ export function TenantSwitcher(): React.JSX.Element | null {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >
         {/* Alert (not the bare Snackbar message) so the failure carries
-            role="alert" + is announced; the message names the switch action
-            since the underlying error isn't user-actionable. */}
+            role="alert" + is announced. */}
         <Alert severity="error" onClose={() => setSwitchFailed(false)}>
-          {intl.formatMessage({ id: 'layout.tenantSwitchError' })}
+          {switchError}
         </Alert>
       </Snackbar>
     </>

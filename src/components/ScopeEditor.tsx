@@ -303,6 +303,10 @@ export const RESOURCE_CATALOG: readonly ResourceSpec[] = [
   // starts a run and cancels one, `r` reads a run's status and result. A run is
   // never edited or deleted, so there is no `u` or `d`.
   { value: 'runs', group: 'data', ops: 'cr' },
+  // Migrations: `c` starts one (a script over every record of a type), `u` stops and
+  // resumes one, `r` reads its status and its failed records. A migration is never
+  // deleted, so there is no `d`.
+  { value: 'migrations', group: 'data', ops: 'cru' },
   { value: 'search', group: 'data', ops: 'r' },
   { value: 'inference', group: 'data', ops: 'r' },
   { value: 'keys', group: 'management', ops: 'crd' },
@@ -344,22 +348,26 @@ export const CRUD_OPS = [
  *
  * The platform enforces a subset-of-caller rule on every scope-authoring
  * write: a clause may name a capability only if the calling credential's own
- * scope names it too. The browser session this app mints carries
- * `member-lifecycle` and `delegate-mint` — and that pairing is deliberate,
- * not an oversight to widen: cross-context and tenant-wide administrative
- * authority is served by dedicated server-side endpoints rather than by a
+ * scope names it too. An account owner's browser session in this app carries
+ * all three names below; a member's session carries what the member's role
+ * does, and the platform refuses a save that names more. The list is
+ * deliberate, not an oversight to widen: cross-context and tenant-wide
+ * administrative authority is served by dedicated server-side endpoints rather than by a
  * browser bearer, so no session of this app — OWNER or sub-user — can ever
  * back `forensic-read` or `context-directory-read`. Offering either as a
  * checkbox would ship a control that always fails, regardless of who
  * clicks it.
  *
- * `delegate-mint` is the second of the two, and it earned its spot for a
- * different reason: this app's browser session could already produce that
+ * `delegate-mint` earned its spot for a different reason: this app's browser session could already produce that
  * effect before capability-gating existed (minting a key bound to a
  * co-member required only the ordinary key-management permission), so it's
  * the architecturally-correct capability for this UI to offer. It is granted
  * to this session by default, the same way `member-lifecycle` is — not a
  * forward-looking placeholder.
+ *
+ * `mcp-connect` lets a member sign in through the app context's hosted MCP
+ * connector. It grants no action and no data: the connected client can do
+ * what the member's own role allows.
  *
  * An unrecognized name denies the WHOLE clause server-side rather than being
  * ignored, so this editor never offers one outside this list — toggling only
@@ -371,6 +379,7 @@ export const CRUD_OPS = [
 export const KNOWN_CAPABILITIES = [
   { value: 'member-lifecycle', labelId: 'scopeEditor.capability.memberLifecycle' },
   { value: 'delegate-mint', labelId: 'scopeEditor.capability.delegateMint' },
+  { value: 'mcp-connect', labelId: 'scopeEditor.capability.mcpConnect' },
 ] as const;
 
 /**
@@ -1041,7 +1050,7 @@ function ClauseCard({
 // ---------------------------------------------------------------------------
 // CapabilitiesSection — per-clause `granted_capabilities` authoring. The list
 // is closed (see KNOWN_CAPABILITIES): this section only ever toggles one of
-// the four known names on or off, so any OTHER entry a loaded clause already
+// the known names on or off, so any OTHER entry a loaded clause already
 // carries (a future-release name this build doesn't know about) rides through
 // untouched — toggling never rewrites the array wholesale.
 // ---------------------------------------------------------------------------

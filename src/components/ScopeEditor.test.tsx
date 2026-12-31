@@ -771,7 +771,7 @@ describe('<ScopeEditor>', () => {
       await user.click(
         screen.getByRole('button', { name: /platform capabilities/i }),
       );
-      for (const name of [/member-lifecycle/i, /delegate-mint/i]) {
+      for (const name of [/member-lifecycle/i, /delegate-mint/i, /mcp-connect/i]) {
         const checkbox = screen.getByRole('checkbox', { name });
         expect(checkbox).not.toBeChecked();
       }

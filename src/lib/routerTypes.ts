@@ -18,5 +18,5 @@
  * routing — auth happens to be the most prominent consumer.
  */
 export interface LocationFromState {
-  readonly from?: { readonly pathname?: string; readonly search?: string };
+  readonly from?: { readonly pathname?: string; readonly search?: string; readonly hash?: string };
 }

@@ -29,7 +29,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestIntlProvider } from '../../test/intl';
 import { TestTenantProvider } from '../../test/TestTenantProvider';
 import { pageOf } from '../../test/pageOf';
-import { useDeveloperApi } from '../../api/developerApi';
+import { DeveloperApiError, useDeveloperApi } from '../../api/developerApi';
 import type * as DeveloperApi from '../../api/developerApi';
 import { IssuersPage } from './IssuersPage';
 
@@ -191,6 +191,39 @@ describe('IssuersPage', () => {
     ]);
   });
 
+  it('shows the authorized parties read-only, only when the issuer has them, and never sends them', async () => {
+    const user = userEvent.setup();
+    const { developerApi } = renderPage({
+      listIssuers: vi.fn().mockResolvedValue(pageOf([{ ...AUTH0_PROD, authorizedParties: ['web-app', 'ios-app'] }])),
+    });
+    await screen.findByText('auth0-prod');
+    await user.click(screen.getByRole('button', { name: /edit safe fields/i }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('web-app, ios-app')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(developerApi.updateIssuer).toHaveBeenCalledTimes(1));
+    expect(developerApi.updateIssuer.mock.calls[0]?.[1]).not.toHaveProperty('authorizedParties');
+  });
+
+  it('a refused save (400) shows the reason; any other failure keeps the general message', async () => {
+    for (const [error, shown] of [
+      [new DeveloperApiError(400, { message: 'set authorizedParties first' }), /set authorizedParties first/],
+      [new DeveloperApiError(500, { message: 'internal detail' }), /refresh and try again/i],
+    ] as const) {
+      const user = userEvent.setup();
+      const { unmount } = renderPage({ updateIssuer: vi.fn().mockRejectedValue(error) });
+      await screen.findByText('auth0-prod');
+      await user.click(screen.getByRole('button', { name: /edit safe fields/i }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).queryByText('Authorized parties')).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: /save/i }));
+      const alert = await within(dialog).findByRole('alert');
+      expect(alert).toHaveTextContent(shown);
+      expect(alert).not.toHaveTextContent('internal detail');
+      unmount();
+    }
+  });
+
   it('clearing subClaim/emailClaim to blank sends them through (not omitted), so a reset to default reaches the server', async () => {
     const user = userEvent.setup();
     const { developerApi } = renderPage();
@@ -250,6 +283,28 @@ describe('IssuersPage', () => {
       await waitFor(() => expect(developerApi.updateIssuer).toHaveBeenCalledTimes(1));
       const [, payload] = developerApi.updateIssuer.mock.calls[0] as [string, Record<string, unknown>];
       expect(payload.status).toBe('active');
+    });
+
+    it.each([
+      ['a refused change (400)', new DeveloperApiError(400, { message: "'subClaim' cannot be changed here." }), true],
+      ['a change by somebody else meanwhile (409)', new DeveloperApiError(409, { message: 'The issuer changed.' }), false],
+      ['a server fault (500)', new DeveloperApiError(500, { message: 'Internal error' }), false],
+      ['a failed request', new TypeError('Failed to fetch'), false],
+    ])('saving: %s', async (_label, error, permanent) => {
+      const user = userEvent.setup();
+      renderPage({ updateIssuer: vi.fn().mockRejectedValue(error) });
+      await screen.findByText('auth0-prod');
+      await user.click(screen.getByRole('button', { name: /edit safe fields/i }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: /save/i }));
+
+      const alert = await within(dialog).findByRole('alert');
+      if (permanent) {
+        expect(alert).toHaveTextContent("Could not save this issuer. 'subClaim' cannot be changed here.");
+        expect(alert).not.toHaveTextContent(/try again/i);
+      } else {
+        expect(alert).toHaveTextContent('Could not save your changes. Refresh and try again.');
+      }
     });
 
     it('shows a Verify action on a pending row', async () => {

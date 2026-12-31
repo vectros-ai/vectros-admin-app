@@ -108,6 +108,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const NOT_ACCEPTED =
+  'This invitation could not be accepted. Please try again. If that does not help, it may have been replaced or withdrawn: ask whoever invited you to send a new one.';
+
 describe('AcceptPage — error states', () => {
   it('shows error when ?t is missing', async () => {
     renderAccept(mockAdapter(), '');
@@ -192,6 +195,25 @@ describe('AcceptPage — happy path form', () => {
     expect(
       await screen.findByText(/complete the form below to finish creating/i),
     ).toBeInTheDocument();
+  });
+
+  it('says what to do when the sign-up is refused, and keeps other errors as they are', async () => {
+    const user = userEvent.setup();
+    const signUpSpy = vi
+      .fn()
+      .mockRejectedValueOnce(new AuthError('UNKNOWN', 'refused'))
+      .mockRejectedValueOnce(new AuthError('NETWORK_ERROR', 'offline'));
+    renderAccept(mockAdapter({ signUp: signUpSpy }), `?t=${encodeURIComponent(makeToken())}`);
+
+    await user.type(await screen.findByLabelText(/first name/i), 'Alice');
+    await user.type(screen.getByLabelText(/last name/i), 'Smith');
+    await user.type(screen.getByLabelText(/^Password/), 'Aa1!aaaa');
+    await user.type(screen.getByLabelText(/^Confirm password/), 'Aa1!aaaa');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(NOT_ACCEPTED));
+
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/network problem/i));
   });
 
   it('rejects mismatched passwords client-side without calling signUp', async () => {
@@ -385,11 +407,11 @@ describe('AcceptPage — existing-identity branches', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Add to my account' }));
 
-    // authErrorToMessage maps an UNKNOWN AuthError to the generic catalog
-    // copy (it does NOT leak the internal "Failed to link invitation: 400"
-    // diagnostic to the user — only PASSWORD_POLICY_VIOLATION is verbatim).
+    // An UNKNOWN AuthError says what to do about a refused invitation (it does
+    // NOT leak the internal "Failed to link invitation: 400" diagnostic to the
+    // user — only PASSWORD_POLICY_VIOLATION is verbatim).
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/something went wrong/i);
+      expect(screen.getByRole('alert')).toHaveTextContent(NOT_ACCEPTED);
     });
     // Still on the link card (no success heading) so the user can retry.
     expect(screen.queryByRole('heading', { name: 'Invitation accepted' })).not.toBeInTheDocument();
@@ -593,5 +615,43 @@ describe('AcceptPage — submit pending state', () => {
       alreadyActive: false,
     });
     await waitFor(() => expect(provider.linkInvitation).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('AcceptPage — someone is signed in, but the account could not be read', () => {
+  const invitee = { sub: 'sub-1', email: 'invitee@example.com', firstName: null, lastName: null };
+  function failing(answer: { user: typeof invitee | null }) {
+    const provider = mockAdapter({ getCurrentUser: vi.fn(async () => answer.user) });
+    return Object.assign(provider, { lastAccountRead: () => (answer.user ? null : ('FAILED' as const)) });
+  }
+
+  it('says so instead of showing the signup form, and "Try again" leads to the invitation', async () => {
+    const user = userEvent.setup();
+    const answer: { user: typeof invitee | null } = { user: null };
+    renderAccept(failing(answer), `?t=${makeToken()}`);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByLabelText(/^first name/i)).not.toBeInTheDocument();
+    answer.user = invitee;
+    await user.click(retry);
+    expect(await screen.findByText('Accept invitation')).toBeInTheDocument();
+  });
+
+  it('the way back signs out and goes to the sign-in page, which leads back to the invitation', async () => {
+    const user = userEvent.setup();
+    const provider = failing({ user: null });
+    const token = makeToken();
+    renderAccept(provider, `?t=${token}`);
+    await user.click(await screen.findByRole('button', { name: 'Back to sign in' }));
+    expect(await screen.findByText('login page')).toBeInTheDocument();
+    expect(provider.signOut).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(screen.getByTestId('login-from-state').textContent!)).toMatchObject({
+      from: { pathname: '/accept', search: `?t=${token}` },
+    });
+  });
+
+  it('a link that is not valid still says that first', async () => {
+    renderAccept(failing({ user: null }), '?t=nonsense');
+    await waitFor(() => expect(screen.getByRole('link', { name: /sign in/i })).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

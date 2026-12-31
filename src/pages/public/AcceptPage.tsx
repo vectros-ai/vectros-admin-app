@@ -31,17 +31,18 @@
 // always Cognito, so this page stays as-is.
 // ---------------------------------------------------------------------------
 
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link as RouterLink, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Alert, Button, Link, Stack, TextField, Typography } from '@mui/material';
 
 import { FormattedMessage, useIntl } from 'react-intl';
+import type { IntlShape } from 'react-intl';
 
-import { useAuth, useCurrentTenant, authErrorToMessage, AuthError } from '../../auth';
+import { useAuth, useCurrentTenant, authErrorToMessage, AuthError, isAuthError } from '../../auth';
 import type { SignUpResult } from '../../auth';
 import { rememberSignUpPassword } from '../../auth/signUpPassword';
-import { AuthCard } from '@vectros-ai/react';
+import { AccountNotLoaded, AuthCard } from '@vectros-ai/react';
 import { PasswordField } from '@vectros-ai/react';
 import { SubmitButton } from '@vectros-ai/react';
 import { BRAND } from '../../brand';
@@ -67,6 +68,13 @@ function ErrorState({ message }: { readonly message: string }): React.JSX.Elemen
       <Typography variant="body1">{message}</Typography>
     </AuthCard>
   );
+}
+
+/** The server refuses an invitation without a code of its own (UNKNOWN), so that answer says what the invitee can do about it. */
+function acceptErrorToMessage(intl: IntlShape, err: unknown): string {
+  return isAuthError(err) && err.code === 'UNKNOWN'
+    ? intl.formatMessage({ id: 'accept.errorNotAccepted' })
+    : authErrorToMessage(intl, err);
 }
 
 /**
@@ -96,7 +104,7 @@ function AutoLinkCard({
       await linkInvitation(inviteToken);
       setStatus('done');
     } catch (err) {
-      setError(authErrorToMessage(intl, err));
+      setError(acceptErrorToMessage(intl, err));
       setStatus('idle');
     }
   };
@@ -297,7 +305,8 @@ export function AcceptPage(): React.JSX.Element {
   const [searchParams] = useSearchParams();
   const rawToken = searchParams.get('t');
   const navigate = useNavigate();
-  const { signUp, user } = useAuth();
+  const location = useLocation();
+  const { signUp, user, userReadFailed } = useAuth();
   const intl = useIntl();
 
   // Read, not verified: the server verifies the signature when the form is
@@ -315,6 +324,12 @@ export function AcceptPage(): React.JSX.Element {
   // exists — pivots the render below to SignInToLinkCard instead of the
   // doomed signup form + a generic inline error.
   const [existingIdentity, setExistingIdentity] = useState(false);
+  // Someone may be signed in, but could not be read. Kept here as on the login page: the flag
+  // ends when the way back starts.
+  const [accountNotLoaded, setAccountNotLoaded] = useState(false);
+  useLayoutEffect(() => {
+    if (userReadFailed) setAccountNotLoaded(true);
+  }, [userReadFailed]);
 
   // ---- Error states — render and bail ----
 
@@ -334,6 +349,18 @@ export function AcceptPage(): React.JSX.Element {
   // ---- Readable token ----
 
   const { claims } = decoded;
+
+  if (accountNotLoaded) {
+    return (
+      <AccountNotLoaded
+        brandName={BRAND.productName}
+        accountRead="FAILED"
+        onLoaded={() => setAccountNotLoaded(false)}
+        // Leads back to this invitation after the sign-in, as SignInToLinkCard does.
+        onBack={() => navigate('/login', { state: { from: location } })}
+      />
+    );
+  }
 
   // Existing-identity pivot. If the invitee is already signed in:
   //   - as the invited email → auto-link this membership (a signUp would 409).
@@ -424,7 +451,7 @@ export function AcceptPage(): React.JSX.Element {
         setExistingIdentity(true);
         return;
       }
-      setError(authErrorToMessage(intl, err));
+      setError(acceptErrorToMessage(intl, err));
     } finally {
       setSubmitting(false);
     }

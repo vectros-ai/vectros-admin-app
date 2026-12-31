@@ -39,6 +39,7 @@
   "triggerFailures.columnRetryable": "Retryable",
   "triggerFailures.columnAttempts": "Attempts",
   "triggerFailures.columnDetail": "Detail",
+  "triggerFailures.scheduledDetail": "Run scheduled for {time}: {detail}",
   "triggerFailures.retryableYes": "Yes",
   "triggerFailures.retryableNoValue": "No",
   "triggerFailures.loadMore": "Load more",

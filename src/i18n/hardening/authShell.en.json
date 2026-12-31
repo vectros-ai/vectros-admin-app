@@ -1,3 +1,4 @@
 {
-  "layout.tenantSwitchError": "Couldn't switch tenant. Please try again."
+  "layout.tenantSwitchError": "Couldn't switch tenant. Please try again.",
+  "layout.tenantNotActive": "{tenant} (not active)"
 }

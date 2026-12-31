@@ -64,7 +64,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import { FormattedMessage, useIntl } from 'react-intl';
-import { ApiErrorAlert, LoadingBlock, SubmitButton } from '@vectros-ai/react';
+import { ApiErrorAlert, LoadingBlock, SubmitButton, extractErrorMessage, statusCodeOf } from '@vectros-ai/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useDeveloperApi } from '../../api/developerApi';
@@ -335,6 +335,12 @@ function IssuerEditorDialog({
     },
   });
 
+  // A refused change (4xx) comes with the server's reason, which is shown instead of the advice to refresh and try again.
+  // The advice stays for a failed request, a server fault, and a 409: somebody else changed the issuer meanwhile, and
+  // saving this dialog again would write its old values over that change.
+  const failedWith = statusCodeOf(mutation.error) ?? 500;
+  const refusal = failedWith < 500 && failedWith !== 409 ? extractErrorMessage(mutation.error) : undefined;
+
   // Seed the form whenever the dialog opens on a (possibly new) target.
   useEffect(() => {
     if (!target) return;
@@ -387,6 +393,12 @@ function IssuerEditorDialog({
             <ReadOnlyField labelId="access.issuers.editDialog.jwksUriLabel" value={target?.jwksUri} />
             <ReadOnlyField labelId="access.issuers.editDialog.audienceLabel" value={target?.audience} />
             <ReadOnlyField labelId="access.issuers.editDialog.contextLabel" value={target?.contextId} />
+            {!!target?.authorizedParties?.length && (
+              <ReadOnlyField
+                labelId="access.issuers.editDialog.authorizedPartiesLabel"
+                value={target.authorizedParties.join(', ')}
+              />
+            )}
           </Stack>
 
           {pendingVerification ? (
@@ -480,7 +492,11 @@ function IssuerEditorDialog({
 
           {mutation.isError && (
             <ApiErrorAlert error={mutation.error}>
-              <FormattedMessage id="access.issuers.editDialog.saveError.friendly" />
+              {refusal !== undefined ? (
+                <FormattedMessage id="access.issuers.editDialog.saveError" values={{ message: refusal }} />
+              ) : (
+                <FormattedMessage id="access.issuers.editDialog.saveError.friendly" />
+              )}
             </ApiErrorAlert>
           )}
         </Stack>

@@ -73,8 +73,7 @@ export function KeysPage(): React.JSX.Element {
   // ALL app contexts. The list comes from the account-wide Developer API (a
   // context-pinned bearer only ever sees its own context's keys). The queryKey
   // names the ACCOUNT and intentionally not the tenant — the same account-wide
-  // list backs both environments, so switching the TenantSwitcher re-derives the
-  // visible rows (below) without refetching a new bucket.
+  // list backs both environments, and the visible rows are derived from it (below).
   const keysQuery = useQuery({
     queryKey: accessQueryKeys.scopedKeys(activeMembership?.partnerId ?? ''),
     queryFn: () => devApi.listScopedKeys(),

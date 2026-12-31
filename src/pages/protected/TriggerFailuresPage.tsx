@@ -614,11 +614,21 @@ function TriggerFailureTableRow({
   const emDash = intl.formatMessage({ id: 'triggerFailures.cellEmpty' });
   // INTERNAL_ERROR carries a correlationId instead of a detail message — quote
   // it to support, per the endpoint's own documented contract.
-  const detailCell = row.detail
+  const failureDetail = row.detail
     ? row.detail
     : row.correlationId
       ? `${row.correlationId} (${intl.formatMessage({ id: 'triggerFailures.internalErrorHint' })})`
       : emDash;
+  // A rule with a schedule has no record to look at: the time the run was for is what tells its failures apart.
+  const detailCell = row.scheduledTime
+    ? intl.formatMessage(
+        { id: 'triggerFailures.scheduledDetail' },
+        {
+          time: intl.formatDate(row.scheduledTime, { dateStyle: 'medium', timeStyle: 'short' }),
+          detail: failureDetail,
+        },
+      )
+    : failureDetail;
 
   return (
     <TableRow hover>

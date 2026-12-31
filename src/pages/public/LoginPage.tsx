@@ -4,6 +4,7 @@
 // State machine:
 //
 //   credentials  ──signIn()→ COMPLETE              ──→ navigate(from || '/')
+//                ─signIn()→ COMPLETE, but the user could not be read ──→ accountNotLoaded stage
 //                ─signIn()→ MFA_REQUIRED           ──→ mfa stage
 //                ─signIn()→ CONFIRMATION_REQUIRED  ──→ navigate /confirm
 //                ─signIn()→ NEW_PASSWORD_REQUIRED  ──→ inline error
@@ -23,7 +24,7 @@
 // reached via signInWithRedirect() instead.
 // ---------------------------------------------------------------------------
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate, Link as RouterLink } from 'react-router';
 import { Alert, Link, Stack, TextField } from '@mui/material';
@@ -32,7 +33,7 @@ import type { IntlShape } from 'react-intl';
 
 import { useAuth, authErrorToMessage } from '../../auth';
 import type { MfaMethod, SignInResult, TotpSetupDetails } from '../../auth';
-import { AuthCard } from '@vectros-ai/react';
+import { AccountNotLoaded, AuthCard } from '@vectros-ai/react';
 import { forgetSignUpPassword } from '../../auth/signUpPassword';
 import { PasswordField } from '@vectros-ai/react';
 import { SubmitButton } from '@vectros-ai/react';
@@ -42,6 +43,8 @@ import type { LocationFromState } from '../../lib/routerTypes';
 
 type Stage =
   | { readonly kind: 'credentials' }
+  // The sign-in was accepted, but the user could not be read.
+  | { readonly kind: 'accountNotLoaded'; readonly accountRead: 'FAILED' | 'SIGNED_OUT' }
   | { readonly kind: 'mfa'; readonly methods: ReadonlyArray<MfaMethod> }
   // Forced TOTP enrollment at login. Rendered INLINE — never a redirect
   // to /account, which would loop (no session yet). Does not occur under the
@@ -56,7 +59,7 @@ function mfaSubtitle(intl: IntlShape, methods: ReadonlyArray<MfaMethod>): string
 }
 
 export function LoginPage(): React.JSX.Element {
-  const { signIn, confirmSignIn } = useAuth();
+  const { signIn, confirmSignIn, userReadFailed } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const intl = useIntl();
@@ -67,7 +70,7 @@ export function LoginPage(): React.JSX.Element {
   // to link" prompt sends the caller back to `/accept?t=<inviteToken>`; a
   // path-only redirect would land them on a bare /accept with no token).
   const fromPath = fromState?.from
-    ? `${fromState.from.pathname ?? '/'}${fromState.from.search ?? ''}`
+    ? `${fromState.from.pathname ?? '/'}${fromState.from.search ?? ''}${fromState.from.hash ?? ''}`
     : '/';
 
   const [stage, setStage] = useState<Stage>({ kind: 'credentials' });
@@ -77,10 +80,22 @@ export function LoginPage(): React.JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // The user could not be read, as the app was opened or after a sign-in left behind. Not derived in the render: the flag
+  // ends when the way back starts, and the stage stays until that is done.
+  // Before the paint, so that the form does not flash.
+  useLayoutEffect(() => {
+    if (userReadFailed) setStage({ kind: 'accountNotLoaded', accountRead: 'FAILED' });
+  }, [userReadFailed]);
+
   const dispatchResult = (result: SignInResult): void => {
     switch (result.kind) {
       case 'COMPLETE':
         forgetSignUpPassword();
+        if (result.accountRead) {
+          setStage({ kind: 'accountNotLoaded', accountRead: result.accountRead });
+          setError(null);
+          return;
+        }
         navigate(fromPath, { replace: true });
         return;
       case 'MFA_REQUIRED':
@@ -151,6 +166,19 @@ export function LoginPage(): React.JSX.Element {
     setError(null);
   };
 
+  if (stage.kind === 'accountNotLoaded') {
+    return (
+      <AccountNotLoaded
+        brandName={BRAND.productName}
+        accountRead={stage.accountRead}
+        onLoaded={() => navigate(fromPath, { replace: true })}
+        onBack={() => {
+          setPassword('');
+          handleBackToSignIn();
+        }}
+      />
+    );
+  }
   if (stage.kind === 'totpSetup') {
     return (
       <AuthCard

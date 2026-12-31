@@ -40,9 +40,9 @@ vi.mock('../../api/vectrosApi', async (importOriginal) => {
 const SAMPLE_REPORT = {
   period: '2026-07',
   credits: {
-    used: 73,
+    used: 211,
     limit: 1000,
-    remaining: 927,
+    remaining: 789,
     breakdown: {
       searchQueries: 12,
       searchIngest: 5,
@@ -64,6 +64,12 @@ const SAMPLE_REPORT = {
       publicSearchReindex: 3,
       schemaBackfill: 5,
       recoveryCopies: 6,
+      ocr: 13,
+      agentRuns: 17,
+      codeSandbox: 19,
+      inferenceFees: 23,
+      principalBurst: 29,
+      principalUsage: 37,
     },
   },
   search: {
@@ -114,9 +120,9 @@ describe('UsagePage', () => {
 
     // Headline credit numbers + the billing period chip.
     expect(await screen.findByText('2026-07')).toBeInTheDocument();
-    expect(screen.getByText('73')).toBeInTheDocument();
+    expect(screen.getByText('211')).toBeInTheDocument();
     expect(screen.getByText('1,000')).toBeInTheDocument();
-    expect(screen.getByText('927')).toBeInTheDocument();
+    expect(screen.getByText('789')).toBeInTheDocument();
 
     // Category breakdown rows.
     const breakdown = screen.getByRole('table', { name: /credit breakdown/i });
@@ -142,7 +148,7 @@ describe('UsagePage', () => {
     expect(within(contexts).getByText('staging-eval')).toBeInTheDocument();
   });
 
-  // Proves every category in the fixture (all seventeen the API reports) RENDERS, and that they add
+  // Proves every category in the fixture (all the API reports) RENDERS, and that they add
   // up to the headline.
   //
   // ⚠️ It does NOT catch a category neither this fixture nor BREAKDOWN_ROWS has
@@ -170,6 +176,20 @@ describe('UsagePage', () => {
     expect(total).toBe(SAMPLE_REPORT.credits.used);
     // Every category the API reported must be one of the rows we just summed.
     expect(rendered).toHaveLength(Object.keys(SAMPLE_REPORT.credits.breakdown).length);
+  });
+
+  it.each([
+    ['OCR (scanned pages and images)', 'ocr'],
+    ['Agent runs', 'agentRuns'],
+    ['Code sandbox', 'codeSandbox'],
+    ['Model call fees', 'inferenceFees'],
+    ['Per-principal burst limit', 'principalBurst'],
+    ['Per-principal usage tracking', 'principalUsage'],
+  ] as const)('shows the credits of %s on its own line', async (label, field) => {
+    renderPage(vi.fn().mockResolvedValue(SAMPLE_REPORT));
+    const breakdown = await screen.findByRole('table', { name: /credit breakdown/i });
+    const cells = within(breakdown).getByText(label).closest('tr')!.querySelectorAll('td');
+    expect(cells[1]).toHaveTextContent(new RegExp(`^${SAMPLE_REPORT.credits.breakdown[field]}$`));
   });
 
   it('shows public search on its own breakdown line and its searches by mode', async () => {
@@ -438,7 +458,7 @@ describe('UsagePage', () => {
       }),
     );
 
-    expect(await screen.findByText('73')).toBeInTheDocument();
+    expect(await screen.findByText('211')).toBeInTheDocument();
     // Both the limit and remaining slots say Unlimited on an unlimited plan.
     expect(screen.getAllByText('Unlimited')).toHaveLength(2);
   });

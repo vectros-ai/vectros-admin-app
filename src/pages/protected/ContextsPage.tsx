@@ -90,13 +90,11 @@ import {
   RESERVED_VECTROS_ADMIN_CONTEXT_ID,
   RESERVED_DEFAULT_CONTEXT_ID,
 } from '../../lib/reservedContexts';
+import { TEARDOWN_STATUSES } from '../../lib/contextStatus';
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
-
-/** Lifecycle statuses of a context whose asynchronous teardown is under way. */
-const TEARDOWN_STATUSES = new Set(['purging', 'deleted']);
 
 /**
  * App context / role ID format: lowercase letter, then 2-30 chars of

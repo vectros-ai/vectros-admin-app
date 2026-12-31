@@ -94,6 +94,7 @@ import { accessQueryKeys } from '../../lib/accessQueryKeys';
 import { drainPages, AUTH_PAGE_SIZE } from '../../lib/drainPages';
 import { useNamespaceRegistry } from '../../lib/namespaceRegistry';
 import { RESERVED_VECTROS_ADMIN_CONTEXT_ID } from '../../lib/reservedContexts';
+import { TEARDOWN_STATUSES } from '../../lib/contextStatus';
 import {
   ScopeEditor,
   emptyClause,
@@ -985,8 +986,13 @@ function ContextStep({
     // A scoped key needs a data context to bind to; the reserved control-plane
     // context is non-data-bearing and the Vectros API now rejects an explicit
     // mint (and any access-profile read/write) pinned to it outright — never a
-    // meaningful pick here, so it's dropped before the picker ever sees it.
-    select: (contexts) => contexts.filter((c) => c.contextId !== RESERVED_VECTROS_ADMIN_CONTEXT_ID),
+    // meaningful pick here, so it's dropped before the picker ever sees it. A
+    // context being deleted takes no key either.
+    select: (contexts) =>
+      contexts.filter(
+        (c) =>
+          c.contextId !== RESERVED_VECTROS_ADMIN_CONTEXT_ID && !TEARDOWN_STATUSES.has(c.status ?? ''),
+      ),
   });
 
   // Profile-existence probe. Fires only when both contextId AND principalId

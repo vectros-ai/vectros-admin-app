@@ -7,11 +7,11 @@
 //
 // MFA card behavior:
 //   - Reads the current preference via useAuth().getMfaStatus() (TanStack Query,
-//     keyed ['mfaStatus']).
+//     keyed ['mfaStatus', <user>]).
 //   - Not enrolled → "Set up authenticator app" → opens a dialog hosting the
 //     presentational TotpEnrollmentWizard: setUpTotp() provisions the secret,
 //     verifyTotpSetup(code) confirms + makes TOTP preferred, then we invalidate
-//     ['mfaStatus'] so the card flips to "Enabled".
+//     that key so the card flips to "Enabled".
 //   - Enrolled → "Turn off" → confirm dialog → disableTotp().
 //
 // All Cognito specifics live behind the adapter; this page is provider-agnostic.
@@ -44,14 +44,19 @@ import {
   TotpEnrollmentWizard,
 } from '@vectros-ai/react';
 
-const MFA_STATUS_KEY = ['mfaStatus'] as const;
+/** Starts again for another user: an open set-up dialog holds the last one's secret. */
+export function AccountPage(): React.JSX.Element | null {
+  const { user } = useAuth();
+  return user && <Account key={user.sub} />;
+}
 
-export function AccountPage(): React.JSX.Element {
+function Account(): React.JSX.Element {
   const intl = useIntl();
   const { user, getMfaStatus, setUpTotp, verifyTotpSetup, disableTotp } = useAuth();
   const queryClient = useQueryClient();
+  const mfaStatusKey = ['mfaStatus', user?.sub] as const;
 
-  const mfaQuery = useQuery({ queryKey: MFA_STATUS_KEY, queryFn: () => getMfaStatus() });
+  const mfaQuery = useQuery({ queryKey: mfaStatusKey, queryFn: () => getMfaStatus() });
   const totpEnabled = mfaQuery.data?.enabled.includes('TOTP') ?? false;
 
   // ---- Enrollment dialog state ----
@@ -82,7 +87,7 @@ export function AccountPage(): React.JSX.Element {
     setVerifyError(null);
     try {
       await verifyTotpSetup(code);
-      await queryClient.invalidateQueries({ queryKey: MFA_STATUS_KEY });
+      await queryClient.invalidateQueries({ queryKey: mfaStatusKey });
       setEnrollOpen(false);
     } catch (err) {
       setVerifyError(authErrorToMessage(intl, err));
@@ -101,7 +106,7 @@ export function AccountPage(): React.JSX.Element {
     setDisableError(null);
     try {
       await disableTotp();
-      await queryClient.invalidateQueries({ queryKey: MFA_STATUS_KEY });
+      await queryClient.invalidateQueries({ queryKey: mfaStatusKey });
       setDisableOpen(false);
     } catch (err) {
       setDisableError(authErrorToMessage(intl, err));

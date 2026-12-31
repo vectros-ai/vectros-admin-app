@@ -128,11 +128,13 @@ import {
   toWireScopeClauses,
 } from '../../components/ScopeEditor';
 import type { ScopeClause } from '../../components/ScopeEditor';
+import { PermissionTooltip } from '../../components/PermissionTooltip';
 import { useActiveTenantId } from '../../auth';
 import { vectrosApiClient } from '../../api/vectrosApi';
 import type { AccessProfileResponse, RoleResponse } from '../../api/vectrosApi';
 import type { UserResponse } from '../../api/vectrosApi';
 import { accessQueryKeys } from '../../lib/accessQueryKeys';
+import { useAccessWriteGate } from '../../lib/useAccessWriteGate';
 import {
   emptyIdentityOverrides,
   parseIdentityOverrides,
@@ -240,6 +242,9 @@ export function ProfileEditor(): React.JSX.Element {
   const principalIdFromUrl = decodeURIComponent(principalIdParam);
 
   const isCreate = principalIdParam === 'new';
+
+  const gate = useAccessWriteGate(ctxId, 'profile');
+  const canSave = isCreate ? gate.canCreate : gate.canUpdate;
 
   // ── Identity-override authoring — LIVE, per session, not a fixed app fact.
   // Whether this session's own credential holds any identity of its own
@@ -710,33 +715,36 @@ export function ProfileEditor(): React.JSX.Element {
                 body-building logic still keys on a single `source.roleId`
                 and would submit an incomplete body for a 2+-role source —
                 cloning a role composition isn't supported yet. */}
-            <Tooltip
-              title={
+            <PermissionTooltip
+              action="clone"
+              allowed={gate.canCreate}
+              permission="profiles:c"
+              otherReason={
                 baselineIsMultiRole
                   ? intl.formatMessage({ id: 'access.profiles.editor.cloneMultiRoleDisabled' })
                   : ''
               }
             >
-              <span>
-                <Button
-                  variant="outlined"
-                  startIcon={<ContentCopyIcon />}
-                  onClick={() => setCloneOpen(true)}
-                  disabled={baseline == null || baselineIsMultiRole}
-                >
-                  <FormattedMessage id="access.shared.clone" />
-                </Button>
-              </span>
-            </Tooltip>
-            <Button
-              variant="outlined"
-              color="error"
-              startIcon={<DeleteOutlineIcon />}
-              onClick={() => setDeleteOpen(true)}
-              disabled={baseline == null}
-            >
-              <FormattedMessage id="access.shared.delete" />
-            </Button>
+              <Button
+                variant="outlined"
+                startIcon={<ContentCopyIcon />}
+                onClick={() => setCloneOpen(true)}
+                disabled={baseline == null || baselineIsMultiRole || !gate.canCreate}
+              >
+                <FormattedMessage id="access.shared.clone" />
+              </Button>
+            </PermissionTooltip>
+            <PermissionTooltip action="delete" allowed={gate.canDelete} permission="profiles:d">
+              <Button
+                variant="outlined"
+                color="error"
+                startIcon={<DeleteOutlineIcon />}
+                onClick={() => setDeleteOpen(true)}
+                disabled={baseline == null || !gate.canDelete}
+              >
+                <FormattedMessage id="access.shared.delete" />
+              </Button>
+            </PermissionTooltip>
           </Stack>
         )}
       </Stack>
@@ -1198,14 +1206,16 @@ export function ProfileEditor(): React.JSX.Element {
           >
             <FormattedMessage id="access.shared.cancel" />
           </Button>
-          <SubmitButton
-            variant="contained"
-            onClick={() => saveMutation.mutate()}
-            disabled={!canSubmit}
-            pending={saveMutation.isPending}
-          >
-            <FormattedMessage id="access.shared.save" />
-          </SubmitButton>
+          <PermissionTooltip action="save" allowed={canSave} permission={isCreate ? 'profiles:c' : 'profiles:u'}>
+            <SubmitButton
+              variant="contained"
+              onClick={() => saveMutation.mutate()}
+              disabled={!canSubmit || !canSave}
+              pending={saveMutation.isPending}
+            >
+              <FormattedMessage id="access.shared.save" />
+            </SubmitButton>
+          </PermissionTooltip>
         </Toolbar>
       </AppBar>
 

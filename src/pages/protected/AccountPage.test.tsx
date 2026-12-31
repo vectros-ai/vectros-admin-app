@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 
-import { AuthProvider } from '../../auth';
+import { AuthProvider, CurrentTenantProvider } from '../../auth';
 import type { AuthUser } from '../../auth';
 import { makeMockAuthProvider } from '../../test/mockAuthProvider';
 import type { FullMockProvider } from '../../test/mockAuthProvider';
@@ -228,5 +228,52 @@ describe('AccountPage', () => {
 
     // Let the call finish so the test exits cleanly.
     resolveDisable?.();
+  });
+});
+
+describe('AccountPage — another person signed in from another tab', () => {
+  const token = (sub: string): string => `x.${btoa(JSON.stringify({ sub }))}.x`;
+
+  it('refuses the change, and shows them their own state with no set-up left open', async () => {
+    const user = userEvent.setup();
+    let who = 'sub-alice-123';
+    const setUpTotp = vi.fn().mockResolvedValue({ secret: 'JBSWY3DPEHPK3PXP', otpauthUri: 'otpauth://totp/x' });
+    const verifyTotpSetup = vi.fn().mockResolvedValue(undefined);
+    const provider = makeMockAuthProvider({
+      getCurrentUser: vi.fn(() =>
+        Promise.resolve(who === aliceUser.sub ? aliceUser : { ...aliceUser, sub: who, email: 'quinn@example.com' }),
+      ),
+      getIdToken: vi.fn(() => Promise.resolve(token(who))),
+      getMfaStatus: vi.fn(() =>
+        Promise.resolve(
+          who === aliceUser.sub
+            ? { enabled: [], preferred: null }
+            : { enabled: ['TOTP' as const], preferred: 'TOTP' as const },
+        ),
+      ),
+      setUpTotp,
+      verifyTotpSetup,
+    });
+    render(
+      <TestIntlProvider>
+        <MemoryRouter>
+          <AuthProvider provider={provider}>
+            <CurrentTenantProvider initialMemberships={[]}>
+              <AccountPage />
+            </CurrentTenantProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </TestIntlProvider>,
+    );
+    await user.click(await screen.findByRole('button', { name: /set up authenticator app/i }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(await within(dialog).findByLabelText(/6-digit code/i), '654321');
+    who = 'sub-quinn';
+    await user.click(within(dialog).getByRole('button', { name: /verify & enable/i }));
+
+    expect(await screen.findByText('quinn@example.com')).toBeInTheDocument();
+    expect(verifyTotpSetup).not.toHaveBeenCalled();
+    expect(await screen.findByText('Enabled')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('JBSWY3DPEHPK3PXP');
   });
 });

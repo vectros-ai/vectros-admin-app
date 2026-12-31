@@ -26,13 +26,13 @@
 //      the opposite register an identity explicitly, per-test.
 // ---------------------------------------------------------------------------
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { __resetVectrosApiTokenCacheForTest } from '@vectros-ai/react';
+import { __resetVectrosApiTokenCacheForTest, AuthError, setPartnerApiTokenMinter } from '@vectros-ai/react';
 
 import { TestIntlProvider } from '../../test/intl';
 import { pageOf } from '../../test/pageOf';
@@ -1626,5 +1626,72 @@ describe('ProfileEditor — principal picker + grant summary', () => {
       initialUrl: '/access/contexts/engineering/profiles/usr_alice',
     });
     expect(await screen.findByText(/full access — every action/i)).toBeInTheDocument();
+  });
+});
+
+describe('ProfileEditor — Save, Clone and Delete follow the permissions in this app context', () => {
+  afterEach(() => __resetVectrosApiTokenCacheForTest());
+
+  const DOING = { save: 'Saving', clone: 'Cloning', delete: 'Deleting' };
+  const BUTTONS = { save: /^save$/i, clone: /^clone$/i, delete: /^delete$/i };
+
+  /** The tooltip names the missing permission: it is what marks a button turned off by the gate. */
+  async function expectGate(url: string, off: Partial<Record<keyof typeof BUTTONS, string>>) {
+    renderEditor({ initialUrl: url });
+    const shown = url.endsWith('/new') ? (['save'] as const) : (['save', 'clone', 'delete'] as const);
+    // Buttons turned off come first: once their tooltip shows, the scope has loaded and the rest is settled too.
+    for (const b of shown) {
+      if (off[b] === undefined) continue;
+      const button = await screen.findByRole('button', { name: BUTTONS[b] });
+      await waitFor(() =>
+        expect(button.parentElement).toHaveAccessibleName(
+          `${DOING[b]} requires the ${off[b]} permission — ask an owner or admin to ${b}.`,
+        ),
+      );
+      expect(button).toBeDisabled();
+    }
+    // With none turned off there is nothing to wait for, so let the scope read settle.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    for (const b of shown) {
+      if (off[b] !== undefined) continue;
+      const button = await screen.findByRole('button', { name: BUTTONS[b] });
+      expect(button.parentElement?.getAttribute('aria-label') ?? '').toBe('');
+      // Save also waits for a change to the form.
+      if (b !== 'save') await waitFor(() => expect(button).toBeEnabled());
+    }
+  }
+
+  const EDIT = '/access/contexts/engineering/profiles/usr_alice';
+  const NEW = '/access/contexts/engineering/profiles/new';
+
+  it.each([
+    ['a read-only person', ['profiles:r'], { save: 'profiles:u', clone: 'profiles:c', delete: 'profiles:d' }],
+    ['someone who may only change', ['profiles:r', 'profiles:u'], { clone: 'profiles:c', delete: 'profiles:d' }],
+    ['someone who may do everything', ['profiles:crud'], {}],
+    ['an owner', ['*'], {}],
+    ['a grant for one principal is left to the API', ['profiles:r', 'profiles:u:self'], { clone: 'profiles:c', delete: 'profiles:d' }],
+  ] as const)('%s', async (_label, actions, off) => {
+    registerScope(actions);
+    await expectGate(EDIT, off);
+  });
+
+  it('creating needs profiles:c, not profiles:u', async () => {
+    registerScope(['profiles:ru']);
+    await expectGate(NEW, { save: 'profiles:c' });
+  });
+
+  it('reads the grants of the app context it edits, not of the default credential', async () => {
+    setPartnerApiTokenMinter(async (_tenant, contextId) => ({
+      token: 'st_test_opaque',
+      expiresAtMs: Date.now() + 600_000,
+      resolvedScope: { allowedActions: contextId === 'engineering' ? ['profiles:crud'] : ['profiles:r'], identity: {} },
+    }));
+    await expectGate(EDIT, {});
+  });
+
+  it('a scope that cannot be read turns nothing off', async () => {
+    // This refusal is not retried, so the read has failed, and is not just loading, when the buttons are checked.
+    setPartnerApiTokenMinter(() => Promise.reject(new AuthError('LIMIT_EXCEEDED', 'rate limited')));
+    await expectGate(EDIT, {});
   });
 });

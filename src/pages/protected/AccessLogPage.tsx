@@ -11,9 +11,9 @@
 //     a nested client/patient, a single action, a revealed-sensitive filter,
 //     and a time window. Metadata only — the payload, the looked-up value, and
 //     any query text are never recorded, so they are never shown here.
-//   - `destinationAlias` / `destinationHost` fill the "Delivered to" column for a read that disclosed content into a
-//     model call routed to the account's own provider: the alias of the provider configuration and the host of its
-//     endpoint. Every other read, and a platform that predates the fields, shows an em dash.
+//   - `destinationAlias` / `destinationHost` fill the "Destination" column for a read that disclosed content into a
+//     model call routed to the account's own provider, or that a tool of an agent run on that provider made: the alias of
+//     the provider configuration and the host of its endpoint. Every other read, and a platform that predates the fields, shows an em dash.
 //   - `revealedSensitive` is a first-class column: it is true only when at
 //     least one sensitive field was actually returned unmasked, which is
 //     materially different from a masked read for accounting purposes.

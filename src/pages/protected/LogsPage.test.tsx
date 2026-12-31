@@ -21,7 +21,7 @@
 //  13. Refresh button — disabled in idle, enabled after first apply, refetches.
 // ---------------------------------------------------------------------------
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -769,6 +769,7 @@ describe('LogsPage', () => {
     'triggers',
     'agents',
     'runs',
+    'migrations',
     'connectors',
   ];
 
@@ -862,6 +863,51 @@ describe('LogsPage', () => {
     // So does toggling errors-only.
     await user.click(screen.getByRole('button', { name: /errors only/i }));
     await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(3));
+  });
+
+  it('clicking the selected time range again runs it again, ending now', async () => {
+    let fakeNow = Date.parse('2026-05-30T15:00:30Z');
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+    try {
+      const user = userEvent.setup();
+      const { devApi } = renderPage();
+      const oneHour = screen.getByRole('button', { name: '1h' });
+
+      // Before the first fetch it runs nothing, like any other pick.
+      await user.click(oneHour);
+      expect(oneHour).toHaveAttribute('aria-pressed', 'true');
+      expect(devApi.getAdminLogs).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: /fetch logs/i }));
+      await screen.findByRole('table', { name: /api call log entries/i });
+      expect(devApi.getAdminLogs).toHaveBeenCalledTimes(1);
+
+      fakeNow += 10 * 60 * 1000;
+      await user.click(oneHour);
+      await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(2));
+      expect(oneHour).toHaveAttribute('aria-pressed', 'true');
+      const [first, second] = devApi.getAdminLogs.mock.calls.map(([q]) => q as { startTime: string });
+      expect(Date.parse(second!.startTime) - Date.parse(first!.startTime)).toBe(10 * 60 * 1000);
+      await screen.findByRole('table', { name: /api call log entries/i });
+
+      // Again within the same minute: the window is the same one, and it still runs.
+      await user.click(oneHour);
+      await waitFor(() => expect(devApi.getAdminLogs).toHaveBeenCalledTimes(3));
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('a double click on the selected time range runs one query', async () => {
+    const user = userEvent.setup();
+    const { devApi } = renderPage();
+    await user.click(screen.getByRole('button', { name: /fetch logs/i }));
+    await screen.findByRole('table', { name: /api call log entries/i });
+
+    devApi.getAdminLogs.mockReturnValue(new Promise(() => {}) as never); // still running at the second click
+    await user.dblClick(screen.getByRole('button', { name: '1h' }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(devApi.getAdminLogs).toHaveBeenCalledTimes(2);
   });
 
   it('does NOT auto-refetch on a filter change before the first fetch', async () => {

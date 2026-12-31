@@ -561,37 +561,142 @@ describe('CognitoAuthProvider.getActivePartnerUserId', () => {
 });
 
 describe('CognitoAuthProvider.setActiveTenant', () => {
-  it('POSTs the tenant + force-refreshes when requiresJwtRefresh is true', async () => {
-    stubSession('id.jwt.token');
-    const fetchSpy = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ tenantId: 't1', requiresJwtRefresh: true }));
-    vi.stubGlobal('fetch', fetchSpy);
+  let signedInTo: string | undefined; // the tenant the session's token names
+  let stored: string; // the server's stored choice, which a refresh picks up
+  let refresh: () => void;
+  let posts: string[];
+  let answer: (tenantId: string, nth: number) => Response | Promise<Response>;
+  const provider = (): CognitoAuthProvider => new CognitoAuthProvider(TEST_PROVIDER_CONFIG);
+  const store = (tenantId: string): Response => {
+    const changed = stored !== tenantId;
+    stored = tenantId;
+    return jsonResponse({ tenantId, requiresJwtRefresh: changed });
+  };
 
-    await new CognitoAuthProvider(TEST_PROVIDER_CONFIG).setActiveTenant('t1');
-
-    const [url, init] = fetchSpy.mock.calls[0]!;
-    expect(String(url)).toBe(`${API_CONFIG.developerApiBase}/developer/active-tenant`);
-    expect((init as RequestInit).method).toBe('POST');
-    expect((init as RequestInit).body).toBe(JSON.stringify({ tenantId: 't1' }));
-    // A forceRefresh call happened (in addition to getIdToken's plain call).
-    expect(mockFetchAuthSession).toHaveBeenCalledWith({ forceRefresh: true });
-  });
-
-  it('does NOT force-refresh on a no-op switch (requiresJwtRefresh false)', async () => {
-    stubSession('id.jwt.token');
+  beforeEach(() => {
+    signedInTo = 'old';
+    stored = 'old';
+    posts = [];
+    refresh = () => {
+      signedInTo = stored;
+    };
+    answer = store;
+    mockFetchAuthSession.mockImplementation((async (options?: { forceRefresh?: boolean }) => {
+      if (options?.forceRefresh) refresh();
+      return { tokens: { idToken: { toString: () => 'id.jwt.token' } } };
+    }) as never);
+    mockDecodeJwt.mockImplementation((() => ({ active_tenant: signedInTo })) as never);
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(jsonResponse({ tenantId: 't1', requiresJwtRefresh: false })),
+      vi.fn(async (url: string, init: RequestInit) => {
+        expect(url).toBe(`${API_CONFIG.developerApiBase}/developer/active-tenant`);
+        expect(init.method).toBe('POST');
+        const { tenantId } = JSON.parse(init.body as string) as { tenantId: string };
+        posts.push(tenantId);
+        return answer(tenantId, posts.length);
+      }),
     );
-    await new CognitoAuthProvider(TEST_PROVIDER_CONFIG).setActiveTenant('t1');
-    expect(mockFetchAuthSession).not.toHaveBeenCalledWith({ forceRefresh: true });
+  });
+  afterEach(() => {
+    mockFetchAuthSession.mockReset();
+    mockDecodeJwt.mockReset();
+  });
+  const failRefresh = (): void => {
+    refresh = () => {
+      throw new Error('refresh failed');
+    };
+  };
+
+  it('stores the tenant and refreshes the session', async () => {
+    await provider().setActiveTenant('new');
+    expect(posts).toEqual(['new']);
+    expect(signedInTo).toBe('new');
   });
 
-  it('throws on a non-2xx response', async () => {
-    stubSession('id.jwt.token');
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({}, 404)));
-    await expect(new CognitoAuthProvider(TEST_PROVIDER_CONFIG).setActiveTenant('nope')).rejects.toThrow(/404/);
+  it('refreshes too when the tenant was already chosen on another device', async () => {
+    stored = 'new';
+    await provider().setActiveTenant('new');
+    expect(signedInTo).toBe('new');
+  });
+
+  it('refreshes too for a session that names no tenant, although the choice was stored already', async () => {
+    signedInTo = undefined;
+    stored = 'new';
+    await provider().setActiveTenant('new');
+    expect(signedInTo).toBe('new');
+  });
+
+  it('refreshes too when the session already names the tenant', async () => {
+    signedInTo = stored = 'new';
+    refresh = vi.fn();
+    await provider().setActiveTenant('new');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a newer choice made elsewhere during the switch alone', async () => {
+    refresh = () => {
+      signedInTo = stored = 'newest';
+    };
+    await expect(provider().setActiveTenant('new')).rejects.toBeInstanceOf(AuthError);
+    expect(posts).toEqual(['new']);
+    expect(stored).toBe('newest');
+  });
+
+  it('rejects when the refresh fails, and puts the old choice back', async () => {
+    failRefresh();
+    await expect(provider().setActiveTenant('new')).rejects.toThrow('refresh failed');
+    expect(posts).toEqual(['new', 'old']);
+    expect(stored).toBe('old');
+  });
+
+  it('rejects when the refreshed session still names the old tenant, and puts the old choice back', async () => {
+    refresh = () => undefined;
+    await expect(provider().setActiveTenant('new')).rejects.toBeInstanceOf(AuthError);
+    expect(stored).toBe('old');
+  });
+
+  it('rejects when the refreshed session names no tenant', async () => {
+    refresh = () => {
+      signedInTo = undefined;
+    };
+    await expect(provider().setActiveTenant('new')).rejects.toBeInstanceOf(AuthError);
+  });
+
+  it.each([
+    ['is refused', () => jsonResponse({}, 500)],
+    ['gets no answer', () => Promise.reject(new Error('offline'))],
+  ])('keeps the first error when putting the old choice back %s; a second try then works', async (_, fails) => {
+    const works = refresh;
+    failRefresh();
+    answer = (tenantId, nth) => (nth === 2 ? fails() : store(tenantId));
+    await expect(provider().setActiveTenant('new')).rejects.toThrow('refresh failed');
+    expect(posts).toEqual(['new', 'old']);
+    expect(stored).toBe('new');
+
+    refresh = works; // the server now answers that nothing changed
+    await provider().setActiveTenant('new');
+    expect(signedInTo).toBe('new');
+  });
+
+  it('leaves a choice made on another device alone when the refresh fails', async () => {
+    stored = 'new';
+    failRefresh();
+    await expect(provider().setActiveTenant('new')).rejects.toThrow('refresh failed');
+    expect(posts).toEqual(['new']);
+  });
+
+  it('has nothing to put back when the session named no tenant', async () => {
+    signedInTo = undefined;
+    failRefresh();
+    await expect(provider().setActiveTenant('new')).rejects.toThrow('refresh failed');
+    expect(posts).toEqual(['new']);
+  });
+
+  it('throws on a non-2xx response, without a refresh', async () => {
+    answer = () => jsonResponse({}, 404);
+    await expect(provider().setActiveTenant('nope')).rejects.toThrow(/404/);
+    expect(posts).toEqual(['nope']);
+    expect(signedInTo).toBe('old');
   });
 });
 

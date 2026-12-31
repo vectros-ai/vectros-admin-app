@@ -96,8 +96,8 @@ const ADMIN_ACTIONS = {
   // themselves call (`profiles:r`/`profiles:u`/`profiles:d`) — the backend
   // has no separate `roles` resource; role and profile item routes are both
   // enforced on `profiles`. Read-only here (matching the read-only route
-  // gates elsewhere in this table); Save/Clone/Delete on those editors don't
-  // yet carry their own per-action gates, unlike MembersPage's action gates.
+  // gates elsewhere in this table); Save/Clone/Delete on those editors carry
+  // their own per-action gates (`useAccessWriteGate`).
   profiles: 'profiles:r',
   // Usage gates on the SAME literal the backend enforces on GET /v1/usage
   // (`billing:r` on scoped tokens; an owner's wildcard covers it).

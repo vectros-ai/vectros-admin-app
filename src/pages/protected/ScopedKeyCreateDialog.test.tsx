@@ -720,6 +720,26 @@ describe('<ScopedKeyCreateDialog>', () => {
     expect(within(listbox).queryByText(/^vectros-admin/)).not.toBeInTheDocument();
   });
 
+  it('ContextStep — does not offer an app context being deleted, or deleted', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    vi.mocked(useDeveloperApi).mockReturnValue({
+      listAppContexts: vi.fn().mockResolvedValue(
+        pageOf([
+          ...SAMPLE_CONTEXTS,
+          { contextId: 'going', name: 'Going', status: 'purging' },
+          { contextId: 'gone', name: 'Gone', status: 'deleted' },
+        ]),
+      ),
+    } as never);
+    await advancePastBind(user);
+
+    await user.click(screen.getByRole('combobox', { name: /^app context$/i }));
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getByText(/^partner-api/)).toBeInTheDocument();
+    expect(within(listbox).queryByText(/going|gone/i)).not.toBeInTheDocument();
+  });
+
   it('ContextStep — Next is disabled until a context is picked + profile resolved', async () => {
     const user = userEvent.setup();
     renderDialog();

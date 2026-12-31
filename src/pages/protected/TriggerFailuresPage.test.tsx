@@ -160,6 +160,23 @@ describe('TriggerFailuresPage', () => {
     expect(screen.getAllByText(/tf_sparse/).length).toBeGreaterThan(0);
   });
 
+  it('a failure of a scheduled run shows the time the run was for; one started by a record does not', async () => {
+    const user = userEvent.setup();
+    const devApi = makeMockDevApi({
+      getTriggerFailures: vi.fn().mockResolvedValue({
+        ...SAMPLE_PAGE,
+        data: [
+          { ...SPARSE_ROW, id: 'tf_sched', category: 'SCHEDULE_MISSED', correlationId: undefined, detail: 'No run started.', scheduledTime: '2027-01-15T12:00:00Z' },
+          { ...SPARSE_ROW, id: 'tf_record', correlationId: undefined, detail: 'A record run failed.' },
+        ],
+      }),
+    });
+    renderPage({ devApi });
+    await clickFetch(user);
+    expect(await screen.findByText(/^Run scheduled for Jan 15, 2027.*: No run started\.$/)).toBeInTheDocument();
+    expect(screen.getByText('A record run failed.')).toBeInTheDocument();
+  });
+
   it('renders the empty state', async () => {
     const user = userEvent.setup();
     const devApi = makeMockDevApi({

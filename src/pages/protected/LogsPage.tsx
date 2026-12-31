@@ -139,6 +139,7 @@ const RESOURCES = [
   // server allow-lists accept them as filters.
   'agents',
   'runs',
+  'migrations',
   // Hosted MCP connectors.
   'connectors',
 ] as const;
@@ -534,8 +535,11 @@ export function LogsPage(): React.JSX.Element {
 
   /** Discrete time-horizon pick: select the preset, set the window, re-query. */
   const applyPreset = (minutes: number): void => {
+    const next = { ...pendingFilters, ...windowOfLastMinutes(minutes) };
     setPreset(minutes);
-    commitFilters({ ...pendingFilters, ...windowOfLastMinutes(minutes) });
+    commitFilters(next);
+    // The same preset again within the same minute gives the same key, and an unchanged key would not fetch.
+    if (hashKey(queryKeyFor(next)) === hashKey(queryKey)) handleRefresh();
   };
 
   /** Manual From / To edit: drop the active preset, update pending only (wait
@@ -674,9 +678,11 @@ export function LogsPage(): React.JSX.Element {
               size="small"
               value={preset}
               onChange={(_, value: number | null) => {
-                // value is null when the already-selected button is re-clicked;
-                // ignore that (keep the current horizon) rather than clearing it.
+                // value is null when the already-selected button is clicked again:
+                // keep it selected and run it again, ending now. Not while a query
+                // is running, so a double click runs one.
                 if (value != null) applyPreset(value);
+                else if (preset !== null && !logsQuery.isFetching) applyPreset(preset);
               }}
               aria-label={intl.formatMessage({ id: 'logs.rangeLegend' })}
             >

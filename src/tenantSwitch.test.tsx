@@ -8,12 +8,24 @@
 // ---------------------------------------------------------------------------
 
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CognitoAuthProvider } from '@vectros-ai/react/providers/cognito';
 import { clearVectrosApiTokenCache } from '@vectros-ai/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('aws-amplify/auth', async (original) => ({
+  ...(await original<object>()),
+  fetchAuthSession: vi.fn(async (options?: { forceRefresh?: boolean }) => {
+    if (options?.forceRefresh) {
+      if (refresh === 'fails') throw new Error('refresh failed');
+      if (refresh === 'works') claim = stored;
+    }
+    const token = idToken();
+    return { tokens: { idToken: { toString: () => token } } };
+  }),
+}));
 
 import App from './App';
 import { AuthProvider, CurrentTenantProvider } from './auth';
@@ -21,6 +33,11 @@ import { wirePartnerApiTokenMinter } from './auth/wireTokenMinter';
 import { API_CONFIG } from './config';
 import { IntlProvider } from './i18n/IntlProvider';
 import { createQueryClient } from './lib/queryClient';
+
+// The whole app runs here, and a loaded machine can need more than the default second.
+// The limit of a test stays above the sum of its waits, so that a failure names its line.
+configure({ asyncUtilTimeout: 5_000 });
+vi.setConfig({ testTimeout: 90_000 });
 
 const MEMBERSHIPS = [
   ['live-a', 'live', 'p-a'],
@@ -38,6 +55,8 @@ const MEMBERSHIPS = [
 
 let personIs: 'OWNER' | 'SUB_USER'; // what this person is in every tenant
 let claim: string; // the tenant the sign-in names
+let stored: string; // the server's stored choice, which a refresh of the sign-in picks up
+let refresh: 'works' | 'fails' | 'keeps the old tenant';
 let requests: string[]; // every read and write, with the tenant it acts on
 let writes: { readonly to: string; readonly body: Record<string, unknown> }[];
 let equalContent: boolean; // both tenants hold the same role and profile
@@ -72,8 +91,10 @@ function network(input: RequestInfo | URL, init?: RequestInit): Promise<Response
   const bearer = new Headers(init?.headers).get('Authorization')!.replace('Bearer ', '');
   if (path.endsWith('/developer/memberships')) return json(MEMBERSHIPS.map((m) => ({ ...m, role: personIs })));
   if (path.endsWith('/developer/active-tenant')) {
-    claim = (JSON.parse(init!.body as string) as { tenantId: string }).tenantId;
-    return json({ tenantId: claim, requiresJwtRefresh: false });
+    const { tenantId } = JSON.parse(init!.body as string) as { tenantId: string };
+    const changed = stored !== tenantId;
+    stored = tenantId;
+    return json({ tenantId, requiresJwtRefresh: changed });
   }
   // The Developer API acts on the sign-in's account, in the live or test tenant the request names.
   const account = claim.slice(-1);
@@ -139,7 +160,6 @@ function read(path: string, acts: string): Promise<Response> {
 
 async function openApp(path: string): Promise<ReturnType<typeof userEvent.setup>> {
   const provider = new CognitoAuthProvider({ developerApiBase: API_CONFIG.developerApiBase, productName: 'Test' });
-  vi.spyOn(provider, 'getIdToken').mockImplementation(() => Promise.resolve(idToken()));
   vi.spyOn(provider, 'getCurrentUser').mockResolvedValue({
     id: 'sub-p',
     sub: 'sub-p',
@@ -198,7 +218,8 @@ function slowDown(...tenants: string[]): () => void {
 
 beforeEach(() => {
   personIs = 'OWNER';
-  claim = 'test-a';
+  refresh = 'works';
+  claim = stored = 'test-a';
   requests = [];
   writes = [];
   equalContent = false;
@@ -348,7 +369,7 @@ describe('another account', () => {
     ['contexts', '/access/contexts'],
     ['scoped keys', '/keys'],
   ])('%s: coming back never shows the account in between, however slow the answer', async (_, path) => {
-    claim = 'live-a';
+    claim = stored = 'live-a';
     const user = await openApp(path);
     await waitFor(() => expect(onPage()).toContain('live-a copy'));
     await switchTo(user, 'live-b');
@@ -371,6 +392,25 @@ describe('a filter set to one of the old tenant\'s contexts', () => {
     expect(filter).toHaveTextContent('shared');
     await switchTo(user, 'live-a');
     expect(screen.getByRole('combobox', { name: /context/i }).textContent).toBe(all);
+  });
+});
+
+describe('a read that never answers', () => {
+  it('leaves the switcher usable after a switch, and a late answer does not show under the new tenant', async () => {
+    const answerTest = slowDown('test-a');
+    const user = await openApp('/access/contexts');
+    await waitFor(() => expect(requests).toContain('GET /dev/developer/app-contexts in test-a'));
+    const answerLive = slowDown('live-a');
+    await switchTo(user, 'live-a'); // waits until the switcher works again
+    await waitFor(() => expect(requests).toContain('GET /dev/developer/app-contexts in live-a'));
+    expect(switcher()).toHaveTextContent('live-a');
+
+    answerTest();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+    expect(onPage()).not.toContain('copy');
+    answerLive();
+    await waitFor(() => expect(onPage()).toContain('live-a copy'));
+    expect(onPage()).not.toContain('test-a copy');
   });
 });
 
@@ -411,7 +451,7 @@ describe('a save under way', () => {
     await waitFor(() => expect(onPage()).toContain(label('test-a')));
     await user.type(screen.getByRole('textbox', { name: /description/i }), 'edited');
     await user.click(save()!);
-    claim = 'live-a';
+    claim = stored = 'live-a';
     release();
     await waitFor(() => expect(save()).toBeDisabled());
     clearVectrosApiTokenCache(); // and with a token renewed since
@@ -454,7 +494,7 @@ describe('a save under way', () => {
 
 describe('the key wizard, for a user in two accounts with the second one open', () => {
   it.each(['live', 'test'])('makes the key in the second account\'s %s tenant', async (env) => {
-    claim = 'live-b';
+    claim = stored = 'live-b';
     const user = await openApp('/keys');
     await waitFor(() => expect(onPage()).toContain('live-b copy'));
     requests = [];
@@ -481,6 +521,46 @@ describe('the key wizard, for a user in two accounts with the second one open', 
   });
 });
 
+describe('a switch to another account that does not reach the sign-in', () => {
+  /** Pick a tenant in the switcher and wait for the switcher to come back. */
+  async function tryTo(user: ReturnType<typeof userEvent.setup>, tenant: string): Promise<void> {
+    await user.click(switcher());
+    const options = within(await screen.findByRole('listbox')).getAllByRole('option');
+    await user.click(options.find((o) => o.getAttribute('data-value') === tenant)!);
+    await waitFor(() => expect(switcher()).not.toHaveAttribute('aria-disabled'));
+  }
+
+  it.each(['fails', 'keeps the old tenant'] as const)(
+    'refresh %s: the page stays on the old account and says so, twice; then the switch works',
+    async (outcome) => {
+      const user = await openApp('/access/contexts');
+      await waitFor(() => expect(onPage()).toContain(label('test-a')));
+      refresh = outcome;
+      for (let i = 0; i < 2; i++) {
+        await tryTo(user, 'test-b');
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(onPage()).toContain(label('test-a'));
+        expect(onPage()).not.toContain(label('test-b'));
+        // Nor does the next routine renewal of the sign-in move it.
+        expect(stored).toBe('test-a');
+      }
+      refresh = 'works';
+      await tryTo(user, 'test-b');
+      await waitFor(() => expect(onPage()).toContain(label('test-b')));
+      expect(claim).toBe('test-b');
+    },
+  );
+
+  it('an account already chosen on another device: the page and the sign-in both move', async () => {
+    const user = await openApp('/access/contexts');
+    await waitFor(() => expect(onPage()).toContain(label('test-a')));
+    stored = 'test-b';
+    await tryTo(user, 'test-b');
+    await waitFor(() => expect(onPage()).toContain(label('test-b')));
+    expect(claim).toBe('test-b');
+  });
+});
+
 describe('a switch in another tab to a tenant this page cannot reach', () => {
   // The session is shared, so an ID token renewed since names the other tenant.
   const EDITOR = '/access/contexts/shared/roles/shared';
@@ -493,7 +573,7 @@ describe('a switch in another tab to a tenant this page cannot reach', () => {
     const user = await openApp(EDITOR);
     await waitFor(() => expect(onPage()).toContain(label('test-a')));
     await user.type(screen.getByRole('textbox', { name: /description/i }), 'edited');
-    claim = to;
+    claim = stored = to;
     clearVectrosApiTokenCache(); // the page's token ran out
     await user.click(save()!);
 

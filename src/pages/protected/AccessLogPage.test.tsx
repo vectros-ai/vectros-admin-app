@@ -916,7 +916,7 @@ describe('AccessLogPage', () => {
     expect(within(table).getAllByText('—').length).toBeGreaterThan(0);
   });
 
-  describe('Delivered to (where a routed model call delivered what it disclosed)', () => {
+  describe('Destination (where a routed model call or an agent run on an own provider sends what it read)', () => {
     const ROUTED_ROW = {
       id: 'ral_routed',
       contextId: 'ctx_intake',
@@ -943,10 +943,10 @@ describe('AccessLogPage', () => {
       return screen.findByRole('table', { name: /read-access disclosure rows/i });
     }
 
-    /** The "Delivered to" cell of the data row whose resource cell reads `resource`. */
+    /** The "Destination" cell of the data row whose resource cell reads `resource`. */
     function destinationCell(table: HTMLElement, resource: string): HTMLElement {
       const headers = within(table).getAllByRole('columnheader').map((h) => h.textContent);
-      const col = headers.indexOf('Delivered to');
+      const col = headers.indexOf('Destination');
       expect(col).toBeGreaterThanOrEqual(0);
       const row = within(table).getByText(resource).closest('tr') as HTMLElement;
       return within(row).getAllByRole('cell')[col] as HTMLElement;

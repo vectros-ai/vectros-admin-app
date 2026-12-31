@@ -11,6 +11,9 @@
 //   6. The combobox ARIA label.
 //   7. Switch lifecycle: disabled while in flight; a failure toast keeps the
 //      prior tenant and re-enables the control for a retry.
+//   8. A suspended membership is listed but disabled; a pending one is not.
+//   9. Several accounts → options carry the account name, not just Live/Test.
+//  10. A MEMBERSHIP_INACTIVE refusal shows its own message, never raw text.
 // ---------------------------------------------------------------------------
 
 import { useMutation } from '@tanstack/react-query';
@@ -18,7 +21,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { AuthProvider } from '../auth';
+import { AuthError, AuthProvider } from '../auth';
 import { CurrentTenantProvider } from '../auth';
 import type { TenantMembership, VectrosTenancyProvider } from '../auth';
 import { makeMockAuthProvider } from '../test/mockAuthProvider';
@@ -97,6 +100,41 @@ describe('TenantSwitcher', () => {
   it('shows the active tenant as the selected value', () => {
     renderSwitcher({ tenant: 'tnt_test' });
     expect(screen.getByRole('combobox', { name: /Switch tenant/i })).toHaveTextContent('Acme Org (Test)');
+  });
+
+  it('two accounts with the same name show the start of their id; a third does not', async () => {
+    const user = userEvent.setup();
+    const account = (id: string, name: string): TenantMembership => ({
+      ...LIVE,
+      tenantId: `tnt_${id}`,
+      tenantName: name,
+      partnerId: id,
+    });
+    renderSwitcher({
+      tenant: 'tnt_aaaa1111-long',
+      memberships: [
+        account('aaaa1111-long', 'Acme (Live)'),
+        account('bbbb2222-long', 'Acme (Live)'),
+        account('cccc3333-long', 'Beta (Live)'),
+      ],
+    });
+    const options = within(await openOptions(user)).getAllByRole('option').map((o) => o.textContent);
+    expect(options[0]).toContain('(aaaa1111)');
+    expect(options[1]).toContain('(bbbb2222)');
+    expect(options[2]).toContain('Beta');
+    expect(options[2]).not.toContain('cccc3333');
+  });
+
+  it('adds nothing for an account without an id', async () => {
+    const user = userEvent.setup();
+    renderSwitcher({
+      memberships: [
+        { ...TEST, tenantName: 'Acme (Test)', partnerId: '' },
+        { ...LIVE, tenantName: 'Acme (Live)', partnerId: 'aaaa1111-long' },
+      ],
+    });
+    const options = within(await openOptions(user)).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['Acme (Test)', 'Acme (Live) (aaaa1111)']);
   });
 
   it('switches the active tenant on selection (persists via the adapter)', async () => {
@@ -206,6 +244,115 @@ describe('TenantSwitcher — switch lifecycle', () => {
   });
 });
 
+describe('TenantSwitcher — memberships that are not active', () => {
+  it('lists a suspended membership as disabled and never switches to it', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const setActiveTenant = vi.fn().mockResolvedValue(undefined);
+    renderSwitcher({ memberships: [{ ...LIVE, status: 'SUSPENDED' }, TEST], setActiveTenant });
+
+    const listbox = await openOptions(user);
+    const option = within(listbox).getByRole('option', { name: 'Acme Org (Live) (not active)' });
+    expect(option).toHaveAttribute('aria-disabled', 'true');
+    await user.click(option);
+    expect(setActiveTenant).not.toHaveBeenCalled();
+  });
+
+  it('treats a status it does not know as not active', async () => {
+    const user = userEvent.setup();
+    const setActiveTenant = vi.fn().mockResolvedValue(undefined);
+    const unknown = { ...LIVE, status: 'ARCHIVED' } as unknown as typeof LIVE;
+    renderSwitcher({ memberships: [unknown, TEST], setActiveTenant });
+
+    const listbox = await openOptions(user);
+    expect(within(listbox).getByRole('option', { name: 'Acme Org (Live) (not active)' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it.each(['active', undefined])('keeps a membership whose status is %s selectable, as the server does', async (status) => {
+    const user = userEvent.setup();
+    const setActiveTenant = vi.fn().mockResolvedValue(undefined);
+    renderSwitcher({ memberships: [{ ...LIVE, status } as unknown as typeof LIVE, TEST], setActiveTenant });
+
+    await openOptions(user);
+    await user.click(screen.getByRole('option', { name: 'Acme Org (Live)' }));
+    expect(setActiveTenant).toHaveBeenCalledWith('tnt_live');
+  });
+
+  it('keeps a pending membership selectable', async () => {
+    const user = userEvent.setup();
+    const setActiveTenant = vi.fn().mockResolvedValue(undefined);
+    renderSwitcher({ memberships: [{ ...LIVE, status: 'PENDING' }, TEST], setActiveTenant });
+
+    await openOptions(user);
+    await user.click(screen.getByRole('option', { name: 'Acme Org (Live)' }));
+    expect(setActiveTenant).toHaveBeenCalledWith('tnt_live');
+  });
+
+  it('shows the specific message when the server refuses an inactive membership', async () => {
+    const user = userEvent.setup();
+    const setActiveTenant = vi
+      .fn()
+      .mockRejectedValue(new AuthError('MEMBERSHIP_INACTIVE', 'provider text'));
+    renderSwitcher({ setActiveTenant });
+
+    await openOptions(user);
+    await user.click(screen.getByRole('option', { name: 'Acme Org (Live)' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/your access to that tenant is not active/i);
+    expect(alert).not.toHaveTextContent('provider text');
+    expect(screen.getByRole('combobox', { name: /Switch tenant/i })).toHaveTextContent('Test');
+  });
+
+  it('keeps the generic message for any other AuthError', async () => {
+    const user = userEvent.setup();
+    const setActiveTenant = vi
+      .fn()
+      .mockRejectedValue(new AuthError('UNKNOWN', 'Failed to switch active tenant: 404 {}'));
+    renderSwitcher({ setActiveTenant });
+
+    await openOptions(user);
+    await user.click(screen.getByRole('option', { name: 'Acme Org (Live)' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/couldn't switch tenant/i);
+    expect(alert).not.toHaveTextContent('404');
+  });
+});
+
+describe('TenantSwitcher — several accounts', () => {
+  const OTHER: TenantMembership = {
+    tenantId: 'tnt_other',
+    tenantName: 'Beta Org (Live)',
+    tenantKind: 'live',
+    role: 'SUB_USER',
+    status: 'ACTIVE',
+    partnerId: 'p2',
+  };
+
+  it('labels each option with its account name', async () => {
+    const user = userEvent.setup();
+    renderSwitcher({
+      tenant: 'tnt_live',
+      memberships: [{ ...LIVE, tenantName: 'Acme Org (Live)' }, OTHER],
+    });
+    expect(screen.getByRole('combobox', { name: /Switch tenant/i })).toHaveTextContent(
+      'Acme Org (Live)',
+    );
+    const listbox = await openOptions(user);
+    expect(within(listbox).getByRole('option', { name: 'Acme Org (Live)' })).toBeInTheDocument();
+    expect(within(listbox).getByRole('option', { name: 'Beta Org (Live)' })).toBeInTheDocument();
+  });
+
+  it('marks a suspended membership in another account by name', async () => {
+    const user = userEvent.setup();
+    renderSwitcher({ memberships: [LIVE, TEST, { ...OTHER, status: 'SUSPENDED' }] });
+    const listbox = await openOptions(user);
+    expect(
+      within(listbox).getByRole('option', { name: 'Beta Org (Live) (not active)' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
 describe('TenantSwitcher — a save under way', () => {
   it('is off, and comes back after 30 seconds without an answer', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -220,6 +367,12 @@ describe('TenantSwitcher — a save under way', () => {
       act(() => vi.advanceTimersByTime(25_000));
       expect(switcher).toHaveAttribute('aria-disabled', 'true');
       act(() => vi.advanceTimersByTime(6_000));
+      expect(switcher).not.toHaveAttribute('aria-disabled');
+
+      // A later save counts by itself, though the first never got an answer.
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(switcher).toHaveAttribute('aria-disabled', 'true'));
+      act(() => vi.advanceTimersByTime(31_000));
       expect(switcher).not.toHaveAttribute('aria-disabled');
 
       await openOptions(user);

@@ -22,6 +22,7 @@
 //   form  ──signIn()→ CONFIRMATION_REQUIRED ──→ confirmSignUp()
 //         ──signIn()→ wrong password    ──→ inline error, not confirmed
 //         ──signIn()→ COMPLETE          ──→ navigate / (confirmed earlier)
+//         ──signIn()→ COMPLETE, but the user could not be read ──→ AccountNotLoaded
 //         ──signIn()→ any other step    ──→ navigate /login
 //         ──confirmSignUp()→ success    ──→ navigate /login
 //         ──confirmSignUp()→ AuthError  ──→ inline error
@@ -40,7 +41,7 @@ import { FormattedMessage, useIntl } from 'react-intl';
 
 import { AuthError, authErrorToMessage, isAuthError, useAuth } from '../../auth';
 import { forgetSignUpPassword, signUpPasswordFor } from '../../auth/signUpPassword';
-import { AuthCard, PasswordField } from '@vectros-ai/react';
+import { AccountNotLoaded, AuthCard, PasswordField } from '@vectros-ai/react';
 import { SubmitButton } from '@vectros-ai/react';
 import { BRAND } from '../../brand';
 
@@ -93,10 +94,22 @@ export function ConfirmPage(): React.JSX.Element {
   const [resendSuccess, setResendSuccess] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
+  const [accountRead, setAccountRead] = useState<'FAILED' | 'SIGNED_OUT' | null>(null);
 
   // Page cannot proceed without a well-formed email — render bail-out.
   if (!email || !isLikelyEmail(email)) {
     return <ErrorState />;
+  }
+
+  if (accountRead) {
+    return (
+      <AccountNotLoaded
+        brandName={BRAND.productName}
+        accountRead={accountRead}
+        onLoaded={() => navigate('/')}
+        onBack={() => navigate('/login')}
+      />
+    );
   }
 
   const keptPassword = signUpPasswordFor(email);
@@ -127,6 +140,10 @@ export function ConfirmPage(): React.JSX.Element {
       }
       if (result.kind !== 'CONFIRMATION_REQUIRED') {
         forgetSignUpPassword();
+        if (result.kind === 'COMPLETE' && result.accountRead) {
+          setAccountRead(result.accountRead);
+          return;
+        }
         navigate(result.kind === 'COMPLETE' ? '/' : '/login');
         return;
       }

@@ -3,6 +3,43 @@
 All notable changes to the Vectros Admin App are documented here.
 This project adheres to [Semantic Versioning](https://semver.org).
 
+## 1.1.0 — 2026-12-30
+
+### Added
+
+- The scope editor offers `migrations` (start, read, and stop or resume a migration), and the activity log can be filtered on it.
+  Needs a Vectros API that has migrations (1.1.0 or later).
+- The Trigger failures page shows the time a run was scheduled for, when the rule has a schedule. Needs a Vectros API with scheduled
+  trigger rules (1.1.0 or later).
+- Trusted issuers shows an issuer's authorized parties. Needs a Vectros API that returns them (1.1.0 or later).
+- The role, access-profile and scoped-key editors offer `mcp-connect`, which lets a member connect an AI client through the app
+  context's hosted MCP connector.
+- The usage page's credit breakdown also lists OCR, agent runs, the code sandbox, model call fees, and per-principal burst limits and usage tracking.
+  Needs a Vectros API that reports them (1.1.0 or later).
+
+### Changed
+
+- In the role and access profile editors, Save, Clone and Delete are turned off when your permissions in that app context do not allow
+  them, and a tooltip, which the keyboard and a screen reader reach too, names the permission you need.
+- On the activity page, clicking the selected time range again runs the query again, up to now.
+- The tenant switcher shows each tenant's account name when you belong to several accounts, and marks a tenant you cannot use
+  as "not active". If a switch is refused because your membership is not active, the message now says so.
+- Accounts with the same name are told apart by the start of the account ID.
+- The Access log column "Delivered to" is now called "Destination". It also shows your own model provider for a read made by a tool of an
+  agent run on that provider, which needs a Vectros API that has such runs (1.1.0 or later).
+- **Built on SDK 1.1.0.**
+
+### Fixed
+
+- When a change to an issuer is refused, the app shows the reason instead of the advice to refresh and try again. That advice
+  stays when somebody else changed the issuer meanwhile.
+- The form that creates a scoped key no longer offers an app context that is being deleted.
+- After you switch account in another tab or app, the app no longer reads or saves in the new account while it shows the old one. It moves to the account you are signed in to, and tells you if a change was not sent.
+- If you sign out in another tab, or someone else signs in there, the app now shows this when you return to its tab. Before, it kept showing the last person's data until the next request.
+- **A switch that did not finish no longer shows the wrong account.** If you belong to several accounts, or are a member, but not the owner, of both the live and the test environment, trying a failed switch again could show the new account while the app still read and saved in the old one. The app now changes the page only when your sign-in is on the new account. Otherwise it stays where it was and shows an error.
+- When your sign-in is accepted, or you open a page, but your account cannot be loaded, the app now says so and lets you try again. Before, it showed the empty sign-in form.
+- **Sign out ends your other sign-ins after a break, too.** If the app had been idle for more than an hour, it signed you out here only.
+
 ## 1.0.0 — 2026-12-24
 
 ### Added

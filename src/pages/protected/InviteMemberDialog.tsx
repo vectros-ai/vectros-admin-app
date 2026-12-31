@@ -144,7 +144,7 @@ export function InviteMemberDialog({
 
   // Roles load via useQuery — `enabled: open` defers the fetch until
   // the dialog is actually opened, mirroring the prior useEffect's open-gate.
-  // Switching tenants mid-flight changes the queryKey → automatic refetch.
+  // A switch of tenant closes the dialog with its page (PerTenant).
   const rolesQuery = useQuery({
     queryKey: accessQueryKeys.roles(tenant, INVITE_CONTEXT_ID),
     queryFn: () =>
